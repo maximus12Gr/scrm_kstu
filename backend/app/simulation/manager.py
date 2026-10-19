@@ -1,0 +1,261 @@
+"""Управление моделированием: запуск, пауза, сброс, ускорение,
+рассылка состояния в интерфейс и сохранение в базу данных."""
+
+import asyncio
+import contextlib
+import logging
+import time
+from dataclasses import dataclass
+
+from app.config import settings
+from app.db import SessionLocal
+from app.models import RunState, RunStatus, SimulationRun, utcnow
+from app.simulation import create_engine
+from app.simulation.engine import SimulationEngine
+
+log = logging.getLogger(__name__)
+
+ALLOWED_SPEEDS = (1, 5, 10)
+ALLOWED_MODES = ("fixed",)  # adaptive и coordinated появятся на следующих этапах
+# Сколько модельных секунд максимум догоняем за один такт (защита от «зависания»)
+MAX_CATCHUP_S = 5.0
+
+
+class SimulationError(Exception):
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+@dataclass
+class RunInfo:
+    id: int
+    scenario: str
+    mode: str
+    seed: int
+    duration_s: float
+
+
+class SimulationManager:
+    def __init__(self) -> None:
+        self.engine: SimulationEngine | None = None
+        self.run: RunInfo | None = None
+        self.status: str = "idle"  # idle | running | paused | completed
+        self.speed: int = 1
+        self._task: asyncio.Task | None = None
+        self._subscribers: set[asyncio.Queue] = set()
+        self._lock = asyncio.Lock()
+        self._last_snapshot_t = -1e9
+
+    # ---------- публичные команды ----------
+    async def start(self, network_id: int, network: dict, scenario: str, seed: int,
+                    mode: str = "fixed", speed: int = 1, user: str | None = None) -> dict:
+        async with self._lock:
+            if self.status in ("running", "paused"):
+                raise SimulationError("Моделирование уже запущено. Сначала сбросьте его.", 409)
+            if mode not in ALLOWED_MODES:
+                raise SimulationError(f"Режим '{mode}' пока не поддерживается. Доступно: {ALLOWED_MODES}")
+            if speed not in ALLOWED_SPEEDS:
+                raise SimulationError(f"Допустимое ускорение: {ALLOWED_SPEEDS}")
+            if scenario not in network["scenarios"]:
+                raise SimulationError(f"Неизвестный сценарий '{scenario}'")
+
+            engine = create_engine(network, scenario, seed, mode)
+            duration = float(network["scenarios"][scenario].get("duration_s", 3600))
+            run_id = await asyncio.to_thread(
+                self._db_create_run, network_id, scenario, mode, seed, speed, duration, user
+            )
+            self.engine = engine
+            self.run = RunInfo(run_id, scenario, mode, seed, duration)
+            self.speed = speed
+            self.status = "running"
+            self._last_snapshot_t = -1e9
+            await self._save_snapshot()
+            self._task = asyncio.create_task(self._loop(), name=f"simulation-run-{run_id}")
+            log.info("Запуск %s: сценарий %s, seed %s, ускорение x%s", run_id, scenario, seed, speed)
+        await self._broadcast()
+        return self.status_dict()
+
+    async def pause(self) -> dict:
+        async with self._lock:
+            if self.status != "running":
+                raise SimulationError("Моделирование не выполняется", 409)
+            self.status = "paused"
+            await asyncio.to_thread(self._db_update_run, RunStatus.paused)
+        await self._broadcast()
+        return self.status_dict()
+
+    async def resume(self) -> dict:
+        async with self._lock:
+            if self.status != "paused":
+                raise SimulationError("Моделирование не на паузе", 409)
+            self.status = "running"
+            await asyncio.to_thread(self._db_update_run, RunStatus.running)
+        await self._broadcast()
+        return self.status_dict()
+
+    async def set_speed(self, speed: int) -> dict:
+        if speed not in ALLOWED_SPEEDS:
+            raise SimulationError(f"Допустимое ускорение: {ALLOWED_SPEEDS}")
+        self.speed = speed
+        if self.run:
+            await asyncio.to_thread(self._db_update_run, None)
+        await self._broadcast()
+        return self.status_dict()
+
+    async def reset(self) -> dict:
+        """Останавливает текущий запуск (результаты сохраняются) и возвращает систему в исходное состояние."""
+        async with self._lock:
+            await self._stop_task()
+            if self.run and self.status in ("running", "paused"):
+                await self._save_snapshot(force=True)
+                await asyncio.to_thread(self._db_finish_run, RunStatus.stopped)
+            self.engine = None
+            self.run = None
+            self.status = "idle"
+        await self._broadcast()
+        return self.status_dict()
+
+    async def shutdown(self) -> None:
+        if self.status in ("running", "paused"):
+            await self.reset()
+        await self._stop_task()
+
+    # ---------- состояние ----------
+    def status_dict(self) -> dict:
+        return {
+            "status": self.status,
+            "speed": self.speed,
+            "allowed_speeds": list(ALLOWED_SPEEDS),
+            "run": None if not self.run else {
+                "id": self.run.id, "scenario": self.run.scenario, "mode": self.run.mode,
+                "seed": self.run.seed, "duration_s": self.run.duration_s,
+                "model_time_s": round(self.engine.time, 2) if self.engine else None,
+            },
+        }
+
+    def message(self) -> dict:
+        return {"type": "state", **self.status_dict(), "state": self.engine.get_state() if self.engine else None}
+
+    # ---------- подписчики (WebSocket) ----------
+    def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        self._subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        self._subscribers.discard(q)
+
+    async def _broadcast(self) -> None:
+        if not self._subscribers:
+            return
+        msg = self.message()
+        for q in list(self._subscribers):
+            if q.full():  # медленному клиенту отдаём только самое свежее состояние
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    q.get_nowait()
+            q.put_nowait(msg)
+
+    # ---------- основной цикл ----------
+    async def _loop(self) -> None:
+        dt = settings.sim_dt
+        tick = min(0.05, settings.broadcast_interval)
+        last = time.monotonic()
+        last_broadcast = 0.0
+        backlog = 0.0
+        try:
+            while True:
+                await asyncio.sleep(tick)
+                now = time.monotonic()
+                elapsed, last = now - last, now
+                if self.status != "running" or self.engine is None:
+                    backlog = 0.0
+                    continue
+
+                backlog = min(backlog + elapsed * self.speed, MAX_CATCHUP_S)
+                while backlog >= dt and not self.engine.finished:
+                    self.engine.step(dt)
+                    backlog -= dt
+                    if self.engine.time - self._last_snapshot_t >= settings.snapshot_interval - 1e-9:
+                        await self._save_snapshot()
+
+                if self.engine.finished:
+                    await self._save_snapshot(force=True)
+                    await asyncio.to_thread(self._db_finish_run, RunStatus.completed)
+                    self.status = "completed"
+                    await self._broadcast()
+                    log.info("Запуск %s завершён", self.run.id if self.run else "?")
+                    return
+
+                if now - last_broadcast >= settings.broadcast_interval:
+                    last_broadcast = now
+                    await self._broadcast()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Ошибка в цикле моделирования")
+            self.status = "paused"
+            await self._broadcast()
+
+    async def _stop_task(self) -> None:
+        if self._task and not self._task.done() and self._task is not asyncio.current_task():
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+        self._task = None
+
+    async def _save_snapshot(self, force: bool = False) -> None:
+        if not (self.engine and self.run):
+            return
+        t = self.engine.time
+        if not force and t - self._last_snapshot_t < settings.snapshot_interval - 1e-9:
+            return
+        if force and t == self._last_snapshot_t:
+            return
+        self._last_snapshot_t = t
+        await asyncio.to_thread(self._db_save_state, self.run.id, t, self.engine.get_state())
+
+    # ---------- работа с БД (выполняется в отдельном потоке) ----------
+    @staticmethod
+    def _db_create_run(network_id, scenario, mode, seed, speed, duration, user) -> int:
+        with SessionLocal() as db:
+            run = SimulationRun(
+                network_id=network_id, scenario=scenario, mode=mode, seed=seed, speed=speed,
+                duration_s=duration, status=RunStatus.running, started_by=user,
+            )
+            db.add(run)
+            db.commit()
+            return run.id
+
+    def _db_update_run(self, status: RunStatus | None) -> None:
+        if not self.run:
+            return
+        with SessionLocal() as db:
+            run = db.get(SimulationRun, self.run.id)
+            if status is not None:
+                run.status = status
+            run.speed = self.speed
+            if self.engine:
+                run.model_time_s = self.engine.time
+            db.commit()
+
+    def _db_finish_run(self, status: RunStatus) -> None:
+        with SessionLocal() as db:
+            run = db.get(SimulationRun, self.run.id)
+            run.status = status
+            run.speed = self.speed
+            run.model_time_s = self.engine.time
+            run.finished_at = utcnow()
+            run.summary = self.engine.summary()
+            db.commit()
+
+    @staticmethod
+    def _db_save_state(run_id: int, t: float, state: dict) -> None:
+        with SessionLocal() as db:
+            db.add(RunState(run_id=run_id, model_time_s=t, state=state))
+            run = db.get(SimulationRun, run_id)
+            run.model_time_s = t
+            db.commit()
+
+
+manager = SimulationManager()

@@ -1,0 +1,1 @@
+CREATE DATABASE stc_test OWNER stc;
