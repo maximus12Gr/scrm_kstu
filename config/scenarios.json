@@ -1,1 +1,42 @@
-// Назначение: сценарии S1, S2 и S3 с интенсивностями потока и событиями.
+{
+  "scenarios": [
+    {
+      "id": "S1",
+      "name": "Обычный день",
+      "duration_minutes": 60,
+      "vehicles_per_minute": 10,
+      "seed": 42,
+      "entry_weights": {},
+      "events": []
+    },
+    {
+      "id": "S2",
+      "name": "Час пик",
+      "duration_minutes": 60,
+      "vehicles_per_minute": 20,
+      "seed": 42,
+      "entry_weights": {
+        "R25": 3,
+        "R27": 3,
+        "R29": 3
+      },
+      "events": []
+    },
+    {
+      "id": "S3",
+      "name": "Перекрытие дороги",
+      "duration_minutes": 60,
+      "vehicles_per_minute": 10,
+      "seed": 42,
+      "entry_weights": {},
+      "events": [
+        {
+          "type": "road_closure",
+          "road_id": "R17",
+          "start_minute": 20,
+          "duration_minutes": 15
+        }
+      ]
+    }
+  ]
+}
