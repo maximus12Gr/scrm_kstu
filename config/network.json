@@ -1,178 +1,803 @@
-
 {
-  "intersections": [
-    {
-      "id": "I1"
-    },
-    {
-      "id": "I2"
-    },
-    {
-      "id": "I3"
-    },
-    {
-      "id": "I4"
-    },
-    {
-      "id": "I5"
-    },
-    {
-      "id": "I6"
-    },
-    {
-      "id": "I7"
-    },
-    {
-      "id": "I8"
-    },
-    {
-      "id": "I9"
-    }
-  ],
-  "roads": [
-    {
-      "id": "R1",
-      "from": "I1",
-      "to": "I2",
-      "length_m": 300,
-      "speed_limit_kmh": 50,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R2",
-      "from": "I2",
-      "to": "I3",
-      "length_m": 400,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R3",
-      "from": "I3",
-      "to": "I4",
-      "length_m": 500,
-      "speed_limit_kmh": 50,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R4",
-      "from": "I2",
-      "to": "I5",
-      "length_m": 550,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R5",
-      "from": "I3",
-      "to": "I6",
-      "length_m": 550,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R6",
-      "from": "I4",
-      "to": "I5",
-      "length_m": 350,
-      "speed_limit_kmh": 40,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R7",
-      "from": "I5",
-      "to": "I6",
-      "length_m": 450,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R8",
-      "from": "I4",
-      "to": "I7",
-      "length_m": 750,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R9",
-      "from": "I5",
-      "to": "I8",
-      "length_m": 700,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R10",
-      "from": "I6",
-      "to": "I9",
-      "length_m": 750,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R11",
-      "from": "I7",
-      "to": "I8",
-      "length_m": 350,
-      "speed_limit_kmh": 50,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    },
-    {
-      "id": "R12",
-      "from": "I8",
-      "to": "I9",
-      "length_m": 450,
-      "speed_limit_kmh": 60,
-      "turn_probabilities": {
-        "straight": 0.7,
-        "right": 0.15,
-        "left": 0.15
-      }
-    }
-  ]
+    "intersections":  [
+                          {
+                              "id":  "I1"
+                          },
+                          {
+                              "id":  "I2"
+                          },
+                          {
+                              "id":  "I3"
+                          },
+                          {
+                              "id":  "I4"
+                          },
+                          {
+                              "id":  "I5"
+                          },
+                          {
+                              "id":  "I6"
+                          },
+                          {
+                              "id":  "I7"
+                          },
+                          {
+                              "id":  "I8"
+                          },
+                          {
+                              "id":  "I9"
+                          }
+                      ],
+    "boundary_points":  [
+                            {
+                                "id":  "E1",
+                                "side":  "north"
+                            },
+                            {
+                                "id":  "E2",
+                                "side":  "north"
+                            },
+                            {
+                                "id":  "E3",
+                                "side":  "north"
+                            },
+                            {
+                                "id":  "E4",
+                                "side":  "south"
+                            },
+                            {
+                                "id":  "E5",
+                                "side":  "south"
+                            },
+                            {
+                                "id":  "E6",
+                                "side":  "south"
+                            },
+                            {
+                                "id":  "E7",
+                                "side":  "west"
+                            },
+                            {
+                                "id":  "E8",
+                                "side":  "west"
+                            },
+                            {
+                                "id":  "E9",
+                                "side":  "west"
+                            },
+                            {
+                                "id":  "E10",
+                                "side":  "east"
+                            },
+                            {
+                                "id":  "E11",
+                                "side":  "east"
+                            },
+                            {
+                                "id":  "E12",
+                                "side":  "east"
+                            }
+                        ],
+    "roads":  [
+                  {
+                      "id":  "R1",
+                      "from":  "I1",
+                      "to":  "I2",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R2",
+                      "from":  "I2",
+                      "to":  "I1",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R3",
+                      "from":  "I2",
+                      "to":  "I3",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R4",
+                      "from":  "I3",
+                      "to":  "I2",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R5",
+                      "from":  "I4",
+                      "to":  "I5",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R6",
+                      "from":  "I5",
+                      "to":  "I4",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R7",
+                      "from":  "I5",
+                      "to":  "I6",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R8",
+                      "from":  "I6",
+                      "to":  "I5",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R9",
+                      "from":  "I7",
+                      "to":  "I8",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R10",
+                      "from":  "I8",
+                      "to":  "I7",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R11",
+                      "from":  "I8",
+                      "to":  "I9",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R12",
+                      "from":  "I9",
+                      "to":  "I8",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R13",
+                      "from":  "I1",
+                      "to":  "I4",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R14",
+                      "from":  "I4",
+                      "to":  "I1",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R15",
+                      "from":  "I4",
+                      "to":  "I7",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R16",
+                      "from":  "I7",
+                      "to":  "I4",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R17",
+                      "from":  "I2",
+                      "to":  "I5",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R18",
+                      "from":  "I5",
+                      "to":  "I2",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R19",
+                      "from":  "I5",
+                      "to":  "I8",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R20",
+                      "from":  "I8",
+                      "to":  "I5",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R21",
+                      "from":  "I3",
+                      "to":  "I6",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R22",
+                      "from":  "I6",
+                      "to":  "I3",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R23",
+                      "from":  "I6",
+                      "to":  "I9",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R24",
+                      "from":  "I9",
+                      "to":  "I6",
+                      "type":  "internal",
+                      "length_m":  300,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R25",
+                      "from":  "E1",
+                      "to":  "I1",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R26",
+                      "from":  "I1",
+                      "to":  "E1",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R27",
+                      "from":  "E2",
+                      "to":  "I2",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R28",
+                      "from":  "I2",
+                      "to":  "E2",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R29",
+                      "from":  "E3",
+                      "to":  "I3",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R30",
+                      "from":  "I3",
+                      "to":  "E3",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R31",
+                      "from":  "E4",
+                      "to":  "I7",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R32",
+                      "from":  "I7",
+                      "to":  "E4",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R33",
+                      "from":  "E5",
+                      "to":  "I8",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R34",
+                      "from":  "I8",
+                      "to":  "E5",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R35",
+                      "from":  "E6",
+                      "to":  "I9",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R36",
+                      "from":  "I9",
+                      "to":  "E6",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R37",
+                      "from":  "E7",
+                      "to":  "I1",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R38",
+                      "from":  "I1",
+                      "to":  "E7",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R39",
+                      "from":  "E8",
+                      "to":  "I4",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R40",
+                      "from":  "I4",
+                      "to":  "E8",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R41",
+                      "from":  "E9",
+                      "to":  "I7",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R42",
+                      "from":  "I7",
+                      "to":  "E9",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R43",
+                      "from":  "E10",
+                      "to":  "I3",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R44",
+                      "from":  "I3",
+                      "to":  "E10",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R45",
+                      "from":  "E11",
+                      "to":  "I6",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R46",
+                      "from":  "I6",
+                      "to":  "E11",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R47",
+                      "from":  "E12",
+                      "to":  "I9",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  },
+                  {
+                      "id":  "R48",
+                      "from":  "I9",
+                      "to":  "E12",
+                      "type":  "boundary",
+                      "length_m":  250,
+                      "speed_limit_kmh":  50,
+                      "turn_probabilities":  {
+                                                 "straight":  0.7,
+                                                 "right":  0.15,
+                                                 "left":  0.15
+                                             },
+                      "capacity_vehicles":  20,
+                      "status":  "open"
+                  }
+              ]
 }
