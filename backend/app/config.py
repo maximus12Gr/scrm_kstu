@@ -3,13 +3,17 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = BASE_DIR.parent
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://stc:stc@localhost:5432/stc"
-    network_file: Path = BASE_DIR / "data" / "network.json"
+    # Общие файлы настроек проекта: network.json, scenarios.json, algorithms.json
+    config_dir: Path = REPO_DIR / "config"
+    # Каталог веб-интерфейса, который сервер отдаёт по адресу /
+    web_dir: Path = REPO_DIR / "web"
 
     # Шаг модели, с
     sim_dt: float = 0.1
