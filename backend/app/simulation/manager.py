@@ -61,7 +61,7 @@ class SimulationManager:
                 raise SimulationError(f"Неизвестный сценарий '{scenario}'")
 
             engine = create_engine(network, scenario, seed, mode)
-            duration = float(network["scenarios"][scenario].get("duration_s", 3600))
+            duration = float(network["scenarios"][scenario]["duration_minutes"] * 60)
             run_id = await asyncio.to_thread(
                 self._db_create_run, network_id, scenario, mode, seed, speed, duration, user
             )

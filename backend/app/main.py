@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db import SessionLocal, init_db
@@ -28,7 +29,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Smart Traffic Control System — серверная часть",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 app.add_middleware(
@@ -45,3 +46,9 @@ app.include_router(ws.router)
 @app.get("/api/health", tags=["Служебное"])
 def health():
     return {"status": "ok"}
+
+
+# Веб-интерфейс (карта Досалы): http://localhost:8000/
+# Подключается последним, чтобы не перекрывать /api, /ws и /docs.
+if settings.web_dir.is_dir():
+    app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
