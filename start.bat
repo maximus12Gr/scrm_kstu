@@ -1,38 +1,48 @@
 @echo off
-chcp 65001 >nul
-rem Запуск всего приложения: карта, сервер и модель движения. Двойной клик по файлу.
-cd /d "%~dp0backend"
-
-rem Порт можно поменять здесь, если он занят
+rem Smart Traffic Control System: map + server + traffic model. Double-click to run.
+rem This file is ASCII only on purpose: cmd.exe misreads UTF-8 batch files.
+setlocal
 set PORT=8765
 
+cd /d "%~dp0backend" 2>nul
+if errorlevel 1 (
+  echo Folder "backend" not found next to start.bat. Run git pull origin main first.
+  goto :fail
+)
+
 set PY=
-where py >/dev/null 2>/dev/null && set PY=py
-if not defined PY where python >/dev/null 2>/dev/null && set PY=python
-if not defined PY goto :nopython
+py --version >/dev/null 2>&1
+if not errorlevel 1 set PY=py
+if not defined PY (
+  python --version >/dev/null 2>&1
+  if not errorlevel 1 set PY=python
+)
+if not defined PY (
+  echo Python not found. Install Python 3.11+ from python.org and tick "Add python.exe to PATH".
+  goto :fail
+)
 
-rem Виртуальное окружение; если Windows не даёт его создать — используем обычный Python
-if not exist .venv\Scripts\python.exe %PY% -m venv .venv >/dev/null 2>nul
-if exist .venv\Scripts\python.exe (set RUN=.venv\Scripts\python.exe) else (set RUN=%PY%)
+set RUN=%PY%
+if not exist ".venv\Scripts\python.exe" %PY% -m venv .venv >/dev/null 2>&1
+if exist ".venv\Scripts\python.exe" set RUN=".venv\Scripts\python.exe"
 
-echo Устанавливаю зависимости...
-%RUN% -m pip install -q -r requirements.txt || goto :error
+echo Installing packages...
+%RUN% -m pip install -q -r requirements.txt
+if errorlevel 1 (
+  echo Could not install packages. Check the internet connection.
+  goto :fail
+)
 
-rem База SQLite в файле backend\stc.db, PostgreSQL не нужен
+rem SQLite database in backend\stc.db, PostgreSQL is not needed
 set DATABASE_URL=sqlite:///./stc.db
 
-echo Сервер запускается: http://127.0.0.1:%PORT%/  (остановить: Ctrl+C)
+echo.
+echo Server: http://127.0.0.1:%PORT%/   (stop: Ctrl+C)
 start "" cmd /c "timeout /t 5 >/dev/null & start http://127.0.0.1:%PORT%/"
 %RUN% -m uvicorn app.main:app --host 127.0.0.1 --port %PORT%
 pause
-exit /b
+exit /b 0
 
-:nopython
-echo Не найден Python. Установите Python 3.11+ с python.org (галочка "Add python.exe to PATH").
-pause
-exit /b 1
-
-:error
-echo Не удалось установить зависимости. Проверьте интернет.
+:fail
 pause
 exit /b 1
