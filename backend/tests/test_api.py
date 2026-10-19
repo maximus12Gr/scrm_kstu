@@ -1,0 +1,118 @@
+import time
+
+from sqlalchemy import func, select
+
+from app.db import SessionLocal
+from app.models import RunState, SimulationRun, User
+from app.security import verify_password
+
+
+def wait_model_time(client, at_least: float, timeout: float = 10.0) -> float:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        t = client.get("/api/simulation/status").json()["run"]["model_time_s"]
+        if t >= at_least:
+            return t
+        time.sleep(0.1)
+    raise AssertionError(f"Модельное время не дошло до {at_least}")
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"status": "ok"}
+
+
+def test_network_loaded_into_db(client):
+    net = client.get("/api/network").json()
+    assert len([n for n in net["nodes"] if n["type"] == "intersection"]) == 9
+    assert len([r for r in net["roads"] if r["kind"] == "internal"]) == 24
+    codes = {s["code"] for s in client.get("/api/scenarios").json()}
+    assert codes == {"S1", "S2", "S3"}
+
+
+def test_users_seeded_with_hashed_passwords(client):
+    with SessionLocal() as db:
+        users = {u.username: u for u in db.scalars(select(User))}
+    assert {"admin", "dispatcher", "analyst"} <= users.keys()
+    admin = users["admin"]
+    assert admin.password_hash != "admin123"
+    assert verify_password("admin123", admin.password_hash)
+    assert not verify_password("wrong", admin.password_hash)
+
+
+def test_full_lifecycle(client):
+    assert client.post("/api/simulation/reset").status_code == 200
+    r = client.post("/api/simulation/start", json={"scenario": "S2", "seed": 7, "speed": 10})
+    assert r.status_code == 200, r.text
+    run_id = r.json()["run"]["id"]
+
+    # запись о запуске появилась в БД
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["status"] == "running" and run["scenario"] == "S2" and run["seed"] == 7
+
+    # второй запуск поверх первого запрещён
+    assert client.post("/api/simulation/start", json={}).status_code == 409
+
+    # при x10 время модели идёт быстрее реального
+    t0 = time.time()
+    wait_model_time(client, 12)
+    assert time.time() - t0 < 5
+
+    # пауза: время модели стоит
+    assert client.post("/api/simulation/pause").json()["status"] == "paused"
+    t_paused = client.get("/api/simulation/status").json()["run"]["model_time_s"]
+    time.sleep(0.5)
+    assert client.get("/api/simulation/status").json()["run"]["model_time_s"] == t_paused
+    assert client.get(f"/api/runs/{run_id}").json()["status"] == "paused"
+
+    # продолжение и смена скорости
+    assert client.post("/api/simulation/resume").json()["status"] == "running"
+    assert client.post("/api/simulation/speed", json={"speed": 5}).json()["speed"] == 5
+    assert client.post("/api/simulation/speed", json={"speed": 3}).status_code == 400
+
+    # состояние доступно и содержит светофоры и машины
+    state = client.get("/api/simulation/state").json()["state"]
+    assert set(state["signals"]) == {f"I{i}" for i in range(1, 10)}
+    assert "vehicles" in state and "stats" in state
+
+    # сброс: запуск закрыт, итоги и снимки сохранены
+    assert client.post("/api/simulation/reset").json()["status"] == "idle"
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["status"] == "stopped"
+    assert run["finished_at"] is not None
+    assert run["summary"]["model_time_s"] > 0
+    with SessionLocal() as db:
+        n = db.scalar(select(func.count()).select_from(RunState).where(RunState.run_id == run_id))
+    assert n >= 2
+    states = client.get(f"/api/runs/{run_id}/states").json()
+    assert states[0]["model_time_s"] == 0
+    assert any(s["state"]["vehicles"] for s in states)
+
+
+def test_bad_requests(client):
+    client.post("/api/simulation/reset")
+    assert client.post("/api/simulation/start", json={"scenario": "S9"}).status_code == 400
+    assert client.post("/api/simulation/start", json={"mode": "adaptive"}).status_code == 400
+    assert client.post("/api/simulation/pause").status_code == 409
+    assert client.get("/api/runs/999999").status_code == 404
+
+
+def test_websocket_stream(client):
+    client.post("/api/simulation/reset")
+    with client.websocket_connect("/ws/state") as ws:
+        first = ws.receive_json()
+        assert first["type"] == "state" and first["status"] == "idle"
+        client.post("/api/simulation/start", json={"scenario": "S1", "seed": 1, "speed": 10})
+        times = []
+        for _ in range(6):
+            msg = ws.receive_json()
+            if msg["state"]:
+                times.append(msg["state"]["time_s"])
+        assert len(times) >= 3 and times[-1] > times[0]
+    client.post("/api/simulation/reset")
+
+
+def test_runs_listed(client):
+    runs = client.get("/api/runs").json()
+    assert len(runs) >= 2
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(SimulationRun)) == len(runs)
