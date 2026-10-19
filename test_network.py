@@ -1,0 +1,1 @@
+from stcs.core.network import load_network
