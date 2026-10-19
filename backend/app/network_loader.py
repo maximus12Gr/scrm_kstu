@@ -1,8 +1,4 @@
-"""Загрузка описания дорожной сети из общих файлов настроек (config/) в базу данных.
-
-Файлы проверяет модуль симуляции (stcs.core.network, stcs.core.scenarios),
-поэтому сервер и симуляция всегда работают с одной и той же сетью.
-"""
+"""Загрузка описания дорожной сети из файла настроек в базу данных."""
 
 import hashlib
 import json
@@ -14,113 +10,67 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import Network, Node, Road, Role, User
 from app.security import hash_password
-from stcs.core.network import load_network
-from stcs.core.scenarios import load_scenarios
-
-GRID_STEP_M = 300  # шаг сетки перекрёстков на схеме, м
-GRID_SIZE = 3
 
 
 class NetworkFileError(ValueError):
     pass
 
 
-def read_config(config_dir: Path | None = None) -> tuple[dict, bytes]:
-    """Читает и проверяет network.json, scenarios.json, algorithms.json.
+def validate_network(data: dict) -> None:
+    for key in ("name", "nodes", "roads", "turn_probabilities", "signal_defaults", "scenarios"):
+        if key not in data:
+            raise NetworkFileError(f"В файле сети нет поля '{key}'")
 
-    Возвращает данные в виде {"network", "scenarios", "algorithms"} и байты
-    всех трёх файлов (для контрольной суммы версии).
-    """
-    config_dir = config_dir or settings.config_dir
-    files = [config_dir / name for name in ("network.json", "scenarios.json", "algorithms.json")]
-    try:
-        network = load_network(files[0])
-        scenarios = load_scenarios(files[1])
-        algorithms = json.loads(files[2].read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise NetworkFileError(str(e)) from e
+    node_ids = [n["id"] for n in data["nodes"]]
+    if len(node_ids) != len(set(node_ids)):
+        raise NetworkFileError("Повторяющиеся id узлов")
+    nodes = set(node_ids)
 
-    road_ids = {r["id"] for r in network["roads"]}
-    for sc in scenarios:
-        for road_id in [*sc.get("entry_weights", {}), *(ev["road_id"] for ev in sc.get("events", []))]:
-            if road_id not in road_ids:
-                raise NetworkFileError(f"Сценарий {sc['id']}: неизвестная дорога {road_id}")
+    road_ids = set()
+    for r in data["roads"]:
+        if r["id"] in road_ids:
+            raise NetworkFileError(f"Повторяющийся id дороги {r['id']}")
+        road_ids.add(r["id"])
+        if r["from"] not in nodes or r["to"] not in nodes:
+            raise NetworkFileError(f"Дорога {r['id']} ссылается на несуществующий узел")
+        if r["length_m"] <= 0 or r["speed_limit_kmh"] <= 0:
+            raise NetworkFileError(f"Дорога {r['id']}: длина и скорость должны быть больше нуля")
+        if r.get("status", "open") not in ("open", "slow", "closed"):
+            raise NetworkFileError(f"Дорога {r['id']}: недопустимое состояние {r['status']}")
 
-    data = {
-        "network": network,
-        "scenarios": {sc["id"]: sc for sc in scenarios},
-        "algorithms": algorithms,
-    }
-    return data, b"".join(f.read_bytes() for f in files)
+    total = sum(data["turn_probabilities"].values())
+    if abs(total - 1.0) > 1e-6:
+        raise NetworkFileError(f"Сумма вероятностей поворотов = {total}, должна быть 1")
 
-
-def layout(network: dict) -> dict[str, tuple[float, float, str | None]]:
-    """Координаты узлов на схеме, м: x растёт на восток, y — на юг.
-
-    Перекрёстки I1…I9 — сетка 3×3, въезды/выезды вынесены наружу
-    на длину своей дороги.
-    """
-    coords: dict[str, tuple[float, float, str | None]] = {}
-    for item in network["intersections"]:
-        n = int(item["id"][1:]) - 1
-        row, col = divmod(n, GRID_SIZE)
-        coords[item["id"]] = (col * GRID_STEP_M, row * GRID_STEP_M, None)
-
-    far = (GRID_SIZE - 1) * GRID_STEP_M
-    sides = {p["id"]: p["side"] for p in network["boundary_points"]}
-    for road in network["roads"]:
-        gate = road["from"] if road["from"] in sides else road["to"] if road["to"] in sides else None
-        if gate is None or gate in coords:
-            continue
-        other = road["to"] if gate == road["from"] else road["from"]
-        x, y, _ = coords[other]
-        d = road["length_m"]
-        side = sides[gate]
-        if side == "north":
-            coords[gate] = (x, -d, side)
-        elif side == "south":
-            coords[gate] = (x, far + d, side)
-        elif side == "west":
-            coords[gate] = (-d, y, side)
-        else:
-            coords[gate] = (far + d, y, side)
-    return coords
+    for code, sc in data["scenarios"].items():
+        for gate in sc.get("entry_rates_veh_h", {}):
+            if gate not in nodes:
+                raise NetworkFileError(f"Сценарий {code}: неизвестный въезд {gate}")
 
 
-def road_kind(road: dict, gates: set[str]) -> str:
-    if road["from"] in gates:
-        return "entry"
-    if road["to"] in gates:
-        return "exit"
-    return "internal"
-
-
-def load_network_file(db: Session, config_dir: Path | None = None) -> Network:
-    """Загружает сеть из config/. Если те же файлы уже загружены — возвращает существующую запись."""
-    data, raw_bytes = read_config(config_dir)
+def load_network_file(db: Session, path: Path | None = None) -> Network:
+    """Загружает сеть из файла. Если такой же файл уже загружен — возвращает существующую запись."""
+    path = path or settings.network_file
+    raw_bytes = path.read_bytes()
+    data = json.loads(raw_bytes)
+    validate_network(data)
     checksum = hashlib.sha256(raw_bytes).hexdigest()
 
     existing = db.scalar(select(Network).where(Network.checksum == checksum))
     if existing:
         return existing
 
-    network = data["network"]
-    coords = layout(network)
-    gates = {p["id"] for p in network["boundary_points"]}
-    last = db.scalar(select(Network.version).order_by(Network.id.desc()).limit(1))
-
     net = Network(
-        name="Сеть 3×3",
-        version=(last or 0) + 1,
+        name=data["name"],
+        version=data.get("version", 1),
         checksum=checksum,
-        turn_probabilities={r["id"]: r["turn_probabilities"] for r in network["roads"]},
-        signal_defaults=data["algorithms"].get("fixed_signal_plan", {}),
+        turn_probabilities=data["turn_probabilities"],
+        signal_defaults=data["signal_defaults"],
         scenarios=data["scenarios"],
         raw=data,
     )
     net.nodes = [
-        Node(code=code, type="gate" if code in gates else "intersection", x=x, y=y, side=side)
-        for code, (x, y, side) in coords.items()
+        Node(code=n["id"], type=n["type"], x=n["x"], y=n["y"], side=n.get("side")) for n in data["nodes"]
     ]
     net.roads = [
         Road(
@@ -129,11 +79,11 @@ def load_network_file(db: Session, config_dir: Path | None = None) -> Network:
             to_node=r["to"],
             length_m=r["length_m"],
             speed_limit_kmh=r["speed_limit_kmh"],
-            capacity_veh=r["capacity_vehicles"],
-            status=r["status"],
-            kind=road_kind(r, gates),
+            capacity_veh=r.get("capacity_veh", int(r["length_m"] // 7)),
+            status=r.get("status", "open"),
+            kind=r.get("kind", "internal"),
         )
-        for r in network["roads"]
+        for r in data["roads"]
     ]
     db.add(net)
     db.commit()

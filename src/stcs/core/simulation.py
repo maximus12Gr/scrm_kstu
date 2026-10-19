@@ -30,113 +30,73 @@ def _closed_roads_at(network, events, time_seconds):
     return closed
 
 
-class TrafficSimulation:
-    """Fixed-signal model that advances one step at a time.
+def simulate_traffic(
+    network,
+    vehicles,
+    duration_seconds,
+    step_seconds=1,
+    scenario=None,
+    signal_plan=None,
+    vehicle_model=None,
+    sample_interval_seconds=10,
+):
+    """Run the fixed-signal model and return sampled totals and final vehicles."""
+    if not isinstance(duration_seconds, int) or isinstance(duration_seconds, bool) or duration_seconds < 0:
+        raise ValueError("duration_seconds must be a non-negative integer")
+    if not isinstance(step_seconds, int) or isinstance(step_seconds, bool) or step_seconds <= 0:
+        raise ValueError("step_seconds must be a positive integer")
+    if not isinstance(sample_interval_seconds, int) or isinstance(sample_interval_seconds, bool) or sample_interval_seconds <= 0:
+        raise ValueError("sample_interval_seconds must be a positive integer")
 
-    simulate_traffic() runs it to the end in one call; the server calls
-    step() by itself to show the traffic live.
-    """
+    signal_plan = {**DEFAULT_SIGNAL_PLAN, **(signal_plan or {})}
+    vehicle_model = {**DEFAULT_VEHICLE_MODEL, **(vehicle_model or {})}
+    safe_distance = vehicle_model["safe_distance_m"]
+    acceleration = vehicle_model["acceleration_mps2"]
+    if safe_distance <= 0 or acceleration <= 0:
+        raise ValueError("Vehicle distance and acceleration settings must be positive")
 
-    def __init__(
-        self,
-        network,
-        vehicles,
-        duration_seconds,
-        step_seconds=1,
-        scenario=None,
-        signal_plan=None,
-        vehicle_model=None,
-        sample_interval_seconds=10,
-    ):
-        if not isinstance(duration_seconds, int) or isinstance(duration_seconds, bool) or duration_seconds < 0:
-            raise ValueError("duration_seconds must be a non-negative integer")
-        if not isinstance(step_seconds, int) or isinstance(step_seconds, bool) or step_seconds <= 0:
-            raise ValueError("step_seconds must be a positive integer")
-        if not isinstance(sample_interval_seconds, int) or isinstance(sample_interval_seconds, bool) or sample_interval_seconds <= 0:
-            raise ValueError("sample_interval_seconds must be a positive integer")
+    roads = {road["id"]: road for road in network["roads"]}
+    boundary_sides = {point["id"]: point["side"] for point in network["boundary_points"]}
+    outgoing = {}
+    for road in network["roads"]:
+        outgoing.setdefault(road["from"], []).append(road)
 
-        self.network = network
-        self.duration_seconds = duration_seconds
-        self.step_seconds = step_seconds
-        self.sample_interval_seconds = sample_interval_seconds
-        self.signal_plan = {**DEFAULT_SIGNAL_PLAN, **(signal_plan or {})}
-        vehicle_model = {**DEFAULT_VEHICLE_MODEL, **(vehicle_model or {})}
-        self.safe_distance = vehicle_model["safe_distance_m"]
-        self.acceleration = vehicle_model["acceleration_mps2"]
-        if self.safe_distance <= 0 or self.acceleration <= 0:
-            raise ValueError("Vehicle distance and acceleration settings must be positive")
+    scenario = scenario or {}
+    events = scenario.get("events", [])
+    for event in events:
+        if event.get("road_id") not in roads:
+            raise ValueError(f"Event references unknown road: {event.get('road_id')}")
 
-        self.roads = {road["id"]: road for road in network["roads"]}
-        self.boundary_sides = {point["id"]: point["side"] for point in network["boundary_points"]}
-        self.outgoing = {}
-        for road in network["roads"]:
-            self.outgoing.setdefault(road["from"], []).append(road)
+    seed = scenario.get("seed", 0)
+    seen_vehicle_ids = set()
+    states = []
+    for vehicle in vehicles:
+        vehicle_id = vehicle.get("id")
+        road_id = vehicle.get("road_id")
+        spawn_time = vehicle.get("spawn_time")
+        if vehicle_id in seen_vehicle_ids or not isinstance(vehicle_id, str):
+            raise ValueError("Vehicle IDs must be unique strings")
+        if road_id not in roads:
+            raise ValueError(f"Unknown road: {road_id}")
+        if not isinstance(spawn_time, int) or isinstance(spawn_time, bool) or spawn_time < 0:
+            raise ValueError(f"Vehicle {vehicle_id} has an invalid spawn_time")
+        seen_vehicle_ids.add(vehicle_id)
+        states.append({
+            "id": vehicle_id,
+            "road_id": road_id,
+            "position_m": 0.0,
+            "speed_mps": 0.0,
+            "spawn_time": spawn_time,
+            "finished": False,
+            "route": [road_id],
+            "waiting": False,
+            "next_road_id": None,
+            "rng": random.Random(f"{seed}:{vehicle_id}"),
+        })
+    states.sort(key=lambda car: (car["spawn_time"], car["id"]))
 
-        scenario = scenario or {}
-        self.events = scenario.get("events", [])
-        for event in self.events:
-            if event.get("road_id") not in self.roads:
-                raise ValueError(f"Event references unknown road: {event.get('road_id')}")
-
-        seed = scenario.get("seed", 0)
-        seen_vehicle_ids = set()
-        self.states = []
-        for vehicle in vehicles:
-            vehicle_id = vehicle.get("id")
-            road_id = vehicle.get("road_id")
-            spawn_time = vehicle.get("spawn_time")
-            if vehicle_id in seen_vehicle_ids or not isinstance(vehicle_id, str):
-                raise ValueError("Vehicle IDs must be unique strings")
-            if road_id not in self.roads:
-                raise ValueError(f"Unknown road: {road_id}")
-            if not isinstance(spawn_time, int) or isinstance(spawn_time, bool) or spawn_time < 0:
-                raise ValueError(f"Vehicle {vehicle_id} has an invalid spawn_time")
-            seen_vehicle_ids.add(vehicle_id)
-            self.states.append({
-                "id": vehicle_id,
-                "road_id": road_id,
-                "position_m": 0.0,
-                "speed_mps": 0.0,
-                "spawn_time": spawn_time,
-                "finished": False,
-                "route": [road_id],
-                "waiting": False,
-                "next_road_id": None,
-                "rng": random.Random(f"{seed}:{vehicle_id}"),
-            })
-        self.states.sort(key=lambda car: (car["spawn_time"], car["id"]))
-
-        self.history = []
-        # Model time of the next step; the last processed step is time - step_seconds.
-        self.time = 0
-
-    @property
-    def finished(self):
-        return self.time > self.duration_seconds
-
-    def closed_roads(self, time_seconds=None):
-        if time_seconds is None:
-            time_seconds = max(0, self.time - self.step_seconds)
-        return _closed_roads_at(self.network, self.events, time_seconds)
-
-    def signal(self, intersection_id, time_seconds=None):
-        if time_seconds is None:
-            time_seconds = max(0, self.time - self.step_seconds)
-        return get_signal(intersection_id, time_seconds, **self.signal_plan)
-
-    def step(self):
-        """Process one step at model time self.time."""
-        if self.finished:
-            return
-        current_time = self.time
-        roads = self.roads
-        boundary_sides = self.boundary_sides
-        outgoing = self.outgoing
-        safe_distance = self.safe_distance
-        acceleration = self.acceleration
-        step_seconds = self.step_seconds
-        states = self.states
-
+    history = []
+    for current_time in range(0, duration_seconds + 1, step_seconds):
         active = [
             car for car in states
             if not car["finished"] and car["spawn_time"] <= current_time
@@ -153,7 +113,7 @@ class TrafficSimulation:
             for road_id, positions in positions_at_start.items()
         }
 
-        closed_roads = _closed_roads_at(self.network, self.events, current_time)
+        closed_roads = _closed_roads_at(network, events, current_time)
         for road_id, road_cars in groups.items():
             road_cars.sort(key=lambda car: (-car["position_m"], car["id"]))
             leader_position = None
@@ -202,7 +162,7 @@ class TrafficSimulation:
                         car["next_road_id"] = next_road["id"]
 
                 axis = road_axis(road, boundary_sides)
-                signal = get_signal(destination, current_time, **self.signal_plan)
+                signal = get_signal(destination, current_time, **signal_plan)
                 has_green = signal == f"{axis}_GREEN"
                 next_lane_positions = reserved_positions.get(
                     next_road["id"], []
@@ -242,55 +202,25 @@ class TrafficSimulation:
                     ) and car["position_m"] >= stop_position
                     leader_position = car["position_m"]
 
-        if current_time % self.sample_interval_seconds == 0 or current_time == self.duration_seconds:
+        if current_time % sample_interval_seconds == 0 or current_time == duration_seconds:
             current_active = [
                 car for car in states
                 if car["spawn_time"] <= current_time and not car["finished"]
             ]
-            self.history.append({
+            history.append({
                 "time": current_time,
                 "active_vehicles": len(current_active),
                 "waiting_vehicles": sum(car["waiting"] for car in current_active),
                 "finished_vehicles": sum(car["finished"] for car in states),
             })
 
-        self.time += step_seconds
-
-    def result(self):
-        states = [
-            {key: value for key, value in car.items() if key not in ("rng", "next_road_id")}
-            for car in self.states
-        ]
-        return {
-            "duration_seconds": self.duration_seconds,
-            "vehicles_total": len(states),
-            "vehicles_finished": sum(car["finished"] for car in states),
-            "history": self.history,
-            "vehicles": states,
-        }
-
-
-def simulate_traffic(
-    network,
-    vehicles,
-    duration_seconds,
-    step_seconds=1,
-    scenario=None,
-    signal_plan=None,
-    vehicle_model=None,
-    sample_interval_seconds=10,
-):
-    """Run the fixed-signal model and return sampled totals and final vehicles."""
-    simulation = TrafficSimulation(
-        network,
-        vehicles,
-        duration_seconds,
-        step_seconds=step_seconds,
-        scenario=scenario,
-        signal_plan=signal_plan,
-        vehicle_model=vehicle_model,
-        sample_interval_seconds=sample_interval_seconds,
-    )
-    while not simulation.finished:
-        simulation.step()
-    return simulation.result()
+    for car in states:
+        car.pop("rng")
+        car.pop("next_road_id")
+    return {
+        "duration_seconds": duration_seconds,
+        "vehicles_total": len(states),
+        "vehicles_finished": sum(car["finished"] for car in states),
+        "history": history,
+        "vehicles": states,
+    }
