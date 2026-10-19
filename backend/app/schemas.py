@@ -1,0 +1,76 @@
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class StartRequest(BaseModel):
+    scenario: str = Field("S1", examples=["S1"])
+    seed: int = Field(42, ge=0, description="Одинаковый seed — одинаковый результат")
+    mode: str = Field("fixed", examples=["fixed"])
+    speed: int = Field(1, examples=[1, 5, 10])
+
+
+class SpeedRequest(BaseModel):
+    speed: int = Field(..., examples=[1, 5, 10])
+
+
+class NodeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    code: str
+    type: str
+    x: float
+    y: float
+    side: str | None = None
+
+
+class RoadOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    code: str
+    from_node: str
+    to_node: str
+    length_m: float
+    speed_limit_kmh: float
+    capacity_veh: int
+    status: str
+    kind: str
+
+
+class NetworkOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    version: int
+    loaded_at: datetime
+    turn_probabilities: dict
+    signal_defaults: dict
+    nodes: list[NodeOut]
+    roads: list[RoadOut]
+
+
+class ScenarioOut(BaseModel):
+    code: str
+    name: str
+    duration_s: float
+
+
+class RunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    network_id: int
+    scenario: str
+    mode: str
+    seed: int
+    status: str
+    speed: int
+    model_time_s: float
+    duration_s: float
+    started_by: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    summary: dict | None
+
+
+class RunStateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    model_time_s: float
+    state: dict
