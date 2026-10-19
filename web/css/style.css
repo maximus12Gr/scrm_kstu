@@ -36,3 +36,17 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 .error{color:#b23b3b;font-size:13px;min-height:20px}
 
 .layout{align-items:start}
+
+.sim-panel{margin-bottom:24px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 28px}
+.sim-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.sim-field{margin:0;font-size:11px;color:#657985;display:flex;flex-direction:column;gap:4px}
+.sim-field select,.sim-field input{font:inherit;font-size:14px;padding:7px 10px;border:1px solid #cfdbe2;border-radius:8px;background:#fff;color:#203447}
+.sim-field input{width:90px}
+.btn{font-size:14px;padding:8px 16px;border:1px solid #cfdbe2;border-radius:8px;background:#fff;color:#203447}
+.btn:hover:not(:disabled){background:#f2f8f7}.btn.primary{background:#008579;border-color:#008579;color:#fff}.btn.primary:hover:not(:disabled){background:#00736a}
+.btn:disabled,.sim-speed button:disabled{opacity:.45;cursor:default}
+.sim-speed{display:flex;border:1px solid #cfdbe2;border-radius:8px;overflow:hidden}
+.sim-speed button{font-size:14px;padding:8px 13px;border:0;background:#fff;color:#526474}.sim-speed button+button{border-left:1px solid #cfdbe2}
+.sim-speed button[aria-pressed=true]{background:#e3f3f1;color:#006c63;font-weight:700}
+.sim-facts{display:flex;flex-wrap:wrap;gap:6px 24px}.sim-facts dt{margin-top:0}.sim-facts dd{border:0;padding:0;margin:0;font-size:14px}
+.sim-panel .error{flex-basis:100%;margin:0;min-height:0}
