@@ -5,6 +5,9 @@
   const $ = id => document.getElementById(id);
   // Перевод координат сервера (метры, сетка 0…600 м) в координаты SVG карты 720×600.
   const sx = x => 120 + x * 0.8, sy = y => 80 + y * (220 / 300);
+  const GATE_EDGE = {
+    north: p => ({y: -15}), south: p => ({y: 615}), west: p => ({x: -15}), east: p => ({x: 735})
+  };
   const STATUS = {idle: 'Не запущено', running: 'Идёт моделирование', paused: 'Пауза', completed: 'Завершено'};
 
   const RUN_STATUS = {running: 'идёт', paused: 'пауза', completed: 'завершён', stopped: 'остановлен'};
@@ -29,7 +32,8 @@
     const green = network.signal_defaults.green_seconds;
     const intersections = network.nodes.map(n => {
       const node = {id: n.code, x: sx(n.x), y: sy(n.y)};
-      if (n.type === 'gate') return {...node, boundary: true};
+      // Въезды ставим сразу за краем карты, чтобы машины появлялись без задержки.
+      if (n.type === 'gate') return {...node, ...GATE_EDGE[n.side](node), boundary: true};
       const sig = st && st.signals[n.code];
       return {...node, mode: sig ? sig.mode : null, phase: sig ? sig.phase : null,
         recommended: Number.isFinite(green) ? {nsGreen: green, ewGreen: green} : null};
@@ -75,6 +79,10 @@
     $('sim-trips').textContent = st ? String(st.stats.completed_trips) : '—';
     const active = msg.status === 'running' || msg.status === 'paused';
     $('sim-start').disabled = busy || active;
+    $('sim-start').textContent = active ? 'Запущено' : 'Старт';
+    $('sim-hint').textContent = !active ? '' : msg.status === 'paused'
+      ? `Запуск №${run.id} на паузе. «Продолжить» — дальше, «Сброс» — закончить и начать новый.`
+      : `Идёт запуск №${run.id}. Новый запуск — после «Сброс»; результаты текущего сохранятся.`;
     $('sim-pause').disabled = busy || !active;
     $('sim-pause').textContent = msg.status === 'paused' ? 'Продолжить' : 'Пауза';
     $('sim-reset').disabled = busy || msg.status === 'idle';
