@@ -116,3 +116,25 @@ def test_runs_listed(client):
     assert len(runs) >= 2
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(SimulationRun)) == len(runs)
+
+
+def test_active_network_is_current_config(client):
+    """Старая версия сети, добавленная позже, не должна становиться активной после перезапуска."""
+    from datetime import datetime, timezone
+
+    from app.models import Network
+    from app.network_loader import get_active_network, load_network_file
+
+    with SessionLocal() as db:
+        current = get_active_network(db)
+        old = Network(name="old", version=99, checksum="old-format", turn_probabilities={}, signal_defaults={},
+                      scenarios={"S1": {"name": "x", "duration_s": 3600}}, raw={"nodes": []},
+                      loaded_at=datetime.now(timezone.utc))
+        db.add(old)
+        db.commit()
+        assert get_active_network(db).id == old.id  # имитация базы после запуска другой версии кода
+        assert load_network_file(db).id == current.id  # перезапуск сервера с текущими config/
+        assert get_active_network(db).id == current.id
+        db.delete(old)
+        db.commit()
+    assert client.get("/api/scenarios").status_code == 200
