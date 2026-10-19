@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Network, Node, Road, Role, User
+from app.models import Network, Node, Road, Role, User, utcnow
 from app.security import hash_password
 from stcs.core.network import load_network
 from stcs.core.scenarios import load_scenarios
@@ -102,6 +102,10 @@ def load_network_file(db: Session, config_dir: Path | None = None) -> Network:
 
     existing = db.scalar(select(Network).where(Network.checksum == checksum))
     if existing:
+        # Эта версия уже есть в БД: делаем её активной, даже если позже
+        # загружались другие версии файлов.
+        existing.loaded_at = utcnow()
+        db.commit()
         return existing
 
     network = data["network"]
@@ -142,7 +146,8 @@ def load_network_file(db: Session, config_dir: Path | None = None) -> Network:
 
 
 def get_active_network(db: Session) -> Network | None:
-    return db.scalar(select(Network).order_by(Network.id.desc()).limit(1))
+    """Сеть, загруженная последней (при старте сервера — из текущих файлов config/)."""
+    return db.scalar(select(Network).order_by(Network.loaded_at.desc(), Network.id.desc()).limit(1))
 
 
 def seed_users(db: Session) -> None:
