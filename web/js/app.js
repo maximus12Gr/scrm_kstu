@@ -75,7 +75,7 @@
       }
       fragment.append(auto);
     }
-    for(const node of state.intersections){
+    for(const node of state.intersections.filter(n=>!n.boundary)){
       const group=el('g',{class:'junction',tabindex:0,role:'button','aria-label':`Перекрёсток ${node.id}`});
       const incoming=state.roads.filter(r=>r.to===node.id&&r.status!=='closed');
       const known=incoming.filter(r=>Number.isFinite(r.queue)&&r.capacity>0);
@@ -92,7 +92,12 @@
     const focused=svg.contains(document.activeElement)?document.activeElement.getAttribute('aria-label'):null;
     svg.replaceChildren(fragment);
     if(focused)Array.from(svg.querySelectorAll('.junction')).find(n=>n.getAttribute('aria-label')===focused)?.focus();
-    $('counter').textContent=`${state.vehicles.length} автомобилей`;
+    const visible=state.vehicles.filter(car=>{
+      const road=roads.get(car.roadId),a=points.get(road.from),b=points.get(road.to);
+      const x=a.x+(b.x-a.x)*car.progress,y=a.y+(b.y-a.y)*car.progress;
+      return x>=0&&x<=720&&y>=0&&y<=600;
+    }).length;
+    $('counter').textContent=`${visible} автомобилей`;
     fillList('notifications',state.notifications||[]);fillList('event-list',state.notifications||[]);card();
   }
   function validate(s){
