@@ -1,123 +1,343 @@
-// Карта только отображает снимок состояния; движение рассчитывает источник.
+// Карта только отображает снимок состояния; движение и светофоры рассчитывает источник данных.
+// Статичная часть карты (дороги, перекрёстки) строится один раз, а при каждом обновлении
+// меняются только цвета и положения машин. Так клики и фокус клавиатуры не теряются.
 (() => {
   'use strict';
-  const $=id=>document.getElementById(id);
-  const svg=$('network');
-  const ns='http://www.w3.org/2000/svg';
-  let state=null, selected=null, demo=true;
-  function el(tag,attrs={},text='') {
-    const node=document.createElementNS(ns,tag);
-    Object.entries(attrs).forEach(([key,value])=>node.setAttribute(key,value));
-    if(text) node.textContent=text;
+  const W = 720, H = 600, NS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const svg = $('network');
+  const COLORS = {green: '#219477', yellow: '#e1ad35', red: '#dc6363', gray: '#94a3b8'};
+  const DIRS = [['N', 'Север'], ['E', 'Восток'], ['S', 'Юг'], ['W', 'Запад']];
+  const PHASES = {
+    NS_GREEN: 'Север–Юг: зелёный', NS_YELLOW: 'Север–Юг: жёлтый',
+    EW_GREEN: 'Восток–Запад: зелёный', EW_YELLOW: 'Восток–Запад: жёлтый', ALL_RED: 'Все красные'
+  };
+  const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Согласованный',
+    manual: 'Ручной', fallback: 'Локальный план'};
+  const LEVEL_TEXT = {green: 'Свободно', yellow: 'Умеренно', red: 'Затор', gray: 'Нет данных'};
+  const HISTORY_LEN = 60, MAX_NOTES = 50;
+
+  let state = null, selected = null, demo = true, topoKey = '', lastSample = 0;
+  const thr = {low: 0.3, high: 0.6};          // пороги цвета: доля очереди от вместимости
+  const roadEls = new Map(), junctionEls = new Map(), carEls = new Map(), history = new Map();
+  let carLayer = null, signatures = {};
+
+  function el(tag, attrs = {}, text = '') {
+    const node = document.createElementNS(NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+    if (text) node.textContent = text;
     return node;
   }
-  function color(road) {
-    if(road.status==='closed'||!Number.isFinite(road.queue)||!(road.capacity>0))return '#94a3b8';
-    const ratio=road.queue/road.capacity;
-    return ratio<.3?'#219477':ratio<=.6?'#e1ad35':'#dc6363';
+  function h(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
-  function fillList(id,items) {
-    $(id).replaceChildren(...items.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
+
+  // ---------- Загруженность ----------
+  // Доля очереди от вместимости подхода; null — закрыто или нет данных.
+  function ratioOf(road) {
+    if (road.status === 'closed' || !Number.isFinite(road.queue) || !(road.capacity > 0)) return null;
+    return road.queue / road.capacity;
   }
-  function card() {
-    if(!selected)return;
-    const node=state.intersections.find(x=>x.id===selected);
-    if(!node){selected=null;$('details').textContent='Выберите перекрёсток.';return;}
-    const roads=state.roads.filter(r=>r.to===selected);
-    const dl=document.createElement('dl');
-    const entries=[['Обозначение',node.id],...roads.map(r=>[
-      `Подход ${r.from} → ${r.to}`,
-      r.status==='closed'?'Закрыт':Number.isFinite(r.queue)?`Очередь: ${r.queue} / ${r.capacity}`:'Нет данных'
-    ])];
-    for(const [name,value] of entries){const dt=document.createElement('dt');dt.textContent=name;const dd=document.createElement('dd');dd.textContent=value;dl.append(dt,dd);}
-    $('details').replaceChildren(dl);
+  // < low — зелёный, low…high включительно — жёлтый, > high — красный (ТЗ, раздел 9).
+  function levelOf(ratio) {
+    if (ratio === null) return 'gray';
+    return ratio < thr.low ? 'green' : ratio <= thr.high ? 'yellow' : 'red';
   }
-  function render() {
-    const points=new Map(state.intersections.map(n=>[n.id,n]));
-    const roads=new Map(state.roads.map(r=>[r.id,r]));
-    const fragment=document.createDocumentFragment();
-    // Декоративные кварталы не участвуют в расчётах дорожной сети.
-    for(const x of [152,392])for(const y of [112,332]){
-      fragment.append(el('rect',{x,y,width:176,height:156,rx:18,fill:'#e2ece5'}));
-      fragment.append(el('rect',{x:x+16,y:y+16,width:66,height:52,rx:7,fill:'#cad8d4',stroke:'#f8fbfa','stroke-width':3}));
-      fragment.append(el('rect',{x:x+96,y:y+16,width:63,height:83,rx:7,fill:'#d0dce2',stroke:'#f8fbfa','stroke-width':3}));
-      fragment.append(el('rect',{x:x+16,y:y+85,width:66,height:54,rx:7,fill:'#d5dfd9',stroke:'#f8fbfa','stroke-width':3}));
-      for(const [tx,ty] of [[114,123],[140,123]]){
-        fragment.append(el('circle',{cx:x+tx,cy:y+ty,r:11,fill:'#a8c5b0'}));
-        fragment.append(el('circle',{cx:x+tx-2,cy:y+ty-2,r:7,fill:'#b9d3be'}));
+  function dirOf(from, to) {
+    const dx = from.x - to.x, dy = from.y - to.y;
+    return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'W' : 'E') : (dy < 0 ? 'N' : 'S');
+  }
+  const pct = r => Math.round(r * 100) + ' %';
+
+  // ---------- Статичная часть карты ----------
+  function buildStatic() {
+    const points = new Map(state.intersections.map(n => [n.id, n]));
+    const inner = state.intersections.filter(n => !n.boundary);
+    const xs = [...new Set(inner.map(n => n.x))].sort((a, b) => a - b);
+    const ys = [...new Set(inner.map(n => n.y))].sort((a, b) => a - b);
+    const bg = el('g'), roads = el('g'), cars = el('g'), junctions = el('g');
+    // Декоративные кварталы между соседними линиями перекрёстков: в расчётах не участвуют.
+    for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+      const x = xs[i] + 32, y = ys[j] + 32, w = xs[i + 1] - xs[i] - 64, hh = ys[j + 1] - ys[j] - 64;
+      if (w < 40 || hh < 40) continue;
+      bg.append(el('rect', {x, y, width: w, height: hh, rx: 18, fill: '#e2ece5'}));
+      bg.append(el('rect', {x: x + 16, y: y + 16, width: w * .375, height: hh * .33, rx: 7, fill: '#cad8d4', stroke: '#f8fbfa', 'stroke-width': 3}));
+      bg.append(el('rect', {x: x + w * .545, y: y + 16, width: w * .358, height: hh * .53, rx: 7, fill: '#d0dce2', stroke: '#f8fbfa', 'stroke-width': 3}));
+      bg.append(el('rect', {x: x + 16, y: y + hh * .545, width: w * .375, height: hh * .346, rx: 7, fill: '#d5dfd9', stroke: '#f8fbfa', 'stroke-width': 3}));
+      for (const dx of [-2, 24]) {
+        bg.append(el('circle', {cx: x + w * .65 + dx, cy: y + hh * .79, r: 11, fill: '#a8c5b0'}));
+        bg.append(el('circle', {cx: x + w * .65 + dx - 2, cy: y + hh * .79 - 2, r: 7, fill: '#b9d3be'}));
       }
     }
-    // Координаты источника должны соответствовать пространству SVG 720 × 600.
-    for(const road of state.roads){
-      const a=points.get(road.from),b=points.get(road.to);
-      const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
-      const ox=-dy/len*10,oy=dx/len*10;
-      fragment.append(el('line',{x1:a.x+ox,y1:a.y+oy,x2:b.x+ox,y2:b.y+oy,stroke:color(road),'stroke-width':21,'stroke-linecap':'round'}));
-      fragment.append(el('line',{x1:a.x+ox,y1:a.y+oy,x2:b.x+ox,y2:b.y+oy,stroke:'#465562','stroke-width':16,'stroke-linecap':'round'}));
-      fragment.append(el('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#d6dee2','stroke-width':1,'stroke-dasharray':'7 9'}));
+    roadEls.clear(); junctionEls.clear();
+    for (const road of state.roads) {
+      const a = points.get(road.from), b = points.get(road.to);
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      const ox = -dy / len * 10, oy = dx / len * 10;
+      const line = (stroke, width, extra = {}) => el('line', {x1: a.x + ox, y1: a.y + oy, x2: b.x + ox, y2: b.y + oy, stroke, 'stroke-width': width, 'stroke-linecap': 'round', ...extra});
+      const halo = line('#94a3b8', 24), asphalt = line('#465562', 16);
+      const centre = el('line', {x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#d6dee2', 'stroke-width': 1, 'stroke-dasharray': '7 9'});
+      roads.append(halo, asphalt, centre);
+      roadEls.set(road.id, {halo, asphalt, centre});
     }
-    if($('show-cars').checked)for(const car of state.vehicles){
-      const road=roads.get(car.roadId),a=points.get(road.from),b=points.get(road.to);
-      const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
-      const x=a.x+dx*car.progress-dy/len*10,y=a.y+dy*car.progress+dx/len*10;
-      const palette=['#67d9d0','#ffcf72','#f6f8fc','#8eb6ff','#f19c9c'];
-      const hash=String(car.id).split('').reduce((sum,c)=>sum+c.charCodeAt(0),0);
-      const auto=el('g',{class:'car',transform:`translate(${x} ${y}) rotate(${Math.atan2(dy,dx)*180/Math.PI})`});
-      auto.append(el('rect',{x:-12,y:-5,width:24,height:12,rx:4,fill:'#1d2938',opacity:.25}));
-      for(const wx of [-7,6])for(const wy of [-6,4])auto.append(el('rect',{x:wx,y:wy,width:4,height:2,rx:.7,fill:'#182533'}));
-      auto.append(el('rect',{x:-12,y:-5,width:24,height:10,rx:3.5,fill:palette[hash%palette.length]}));
-      auto.append(el('path',{d:'M 2 -4 L 5 -3 L 5 3 L 2 4 Z',fill:'#274b65'}));
-      auto.append(el('path',{d:'M -7 -3 L -4 -4 L -4 4 L -7 3 Z',fill:'#365c72'}));
-      auto.append(el('rect',{x:-3,y:-3.5,width:4,height:7,rx:1,fill:palette[hash%palette.length],stroke:'white','stroke-width':.35}));
-      for(const ly of [-4,2]){
-        auto.append(el('rect',{x:10,y:ly,width:2,height:2,rx:.5,fill:'#fff6cc'}));
-        auto.append(el('rect',{x:-12,y:ly,width:1.5,height:2,rx:.4,fill:'#e56161'}));
+    for (const node of inner) {
+      const g = el('g', {class: 'junction', tabindex: 0, role: 'button', 'aria-label': `Перекрёсток ${node.id}`});
+      const ring = el('circle', {cx: node.x, cy: node.y, r: 22, fill: '#465562', stroke: '#e4ebee', 'stroke-width': 3});
+      const dot = el('circle', {cx: node.x, cy: node.y, r: 9, fill: COLORS.gray, stroke: '#ffffff', 'stroke-width': 2});
+      const label = el('text', {x: node.x, y: node.y - 29, 'text-anchor': 'middle', fill: '#18364b', 'font-size': 14, 'font-weight': 700, class: 'jlabel'}, node.id);
+      g.append(ring, dot, label);
+      g.addEventListener('click', () => select(node.id));
+      g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(node.id); } });
+      junctions.append(g);
+      junctionEls.set(node.id, {g, ring, dot, label});
+    }
+    carLayer = cars; carEls.clear();
+    svg.replaceChildren(bg, roads, cars, junctions);
+  }
+
+  function makeCar(id) {
+    const palette = ['#67d9d0', '#ffcf72', '#f6f8fc', '#8eb6ff', '#f19c9c'];
+    const hash = String(id).split('').reduce((s, c) => s + c.charCodeAt(0), 0);
+    const body = palette[hash % palette.length];
+    const auto = el('g', {class: 'car'});
+    auto.append(el('rect', {x: -12, y: -5, width: 24, height: 12, rx: 4, fill: '#1d2938', opacity: .25}));
+    for (const wx of [-7, 6]) for (const wy of [-6, 4]) auto.append(el('rect', {x: wx, y: wy, width: 4, height: 2, rx: .7, fill: '#182533'}));
+    auto.append(el('rect', {x: -12, y: -5, width: 24, height: 10, rx: 3.5, fill: body}));
+    auto.append(el('path', {d: 'M 2 -4 L 5 -3 L 5 3 L 2 4 Z', fill: '#274b65'}));
+    auto.append(el('path', {d: 'M -7 -3 L -4 -4 L -4 4 L -7 3 Z', fill: '#365c72'}));
+    auto.append(el('rect', {x: -3, y: -3.5, width: 4, height: 7, rx: 1, fill: body, stroke: 'white', 'stroke-width': .35}));
+    for (const ly of [-4, 2]) {
+      auto.append(el('rect', {x: 10, y: ly, width: 2, height: 2, rx: .5, fill: '#fff6cc'}));
+      auto.append(el('rect', {x: -12, y: ly, width: 1.5, height: 2, rx: .4, fill: '#e56161'}));
+    }
+    return auto;
+  }
+
+  // ---------- Обновление ----------
+  function update() {
+    const key = JSON.stringify([state.intersections.map(n => [n.id, n.x, n.y, !!n.boundary]), state.roads.map(r => [r.id, r.from, r.to])]);
+    if (key !== topoKey) { topoKey = key; buildStatic(); }
+    const points = new Map(state.intersections.map(n => [n.id, n]));
+    const roadsById = new Map(state.roads.map(r => [r.id, r]));
+    const carsOn = new Map();
+    for (const v of state.vehicles) carsOn.set(v.roadId, (carsOn.get(v.roadId) || 0) + 1);
+
+    for (const road of state.roads) {
+      const e = roadEls.get(road.id), closed = road.status === 'closed';
+      e.halo.setAttribute('stroke', COLORS[levelOf(ratioOf(road))]);
+      e.asphalt.setAttribute('stroke', closed ? '#8a96a0' : '#465562');
+      e.centre.setAttribute('stroke', road.status === 'slow' ? '#ffcf72' : '#d6dee2');
+      e.centre.setAttribute('stroke-width', road.status === 'slow' ? 2.5 : 1);
+    }
+
+    // Машины: создаём недостающие, двигаем существующие, убираем исчезнувшие.
+    const seen = new Set();
+    let visible = 0;
+    for (const car of state.vehicles) {
+      const road = roadsById.get(car.roadId), a = points.get(road.from), b = points.get(road.to);
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      const cx = a.x + dx * car.progress, cy = a.y + dy * car.progress;
+      if (cx >= 0 && cx <= W && cy >= 0 && cy <= H) visible++;
+      let node = carEls.get(car.id);
+      if (!node) { node = makeCar(car.id); carEls.set(car.id, node); carLayer.append(node); }
+      node.setAttribute('transform', `translate(${cx - dy / len * 10} ${cy + dx / len * 10}) rotate(${Math.atan2(dy, dx) * 180 / Math.PI})`);
+      seen.add(car.id);
+    }
+    for (const [id, node] of carEls) if (!seen.has(id)) { node.remove(); carEls.delete(id); }
+    carLayer.style.display = $('show-cars').checked ? '' : 'none';
+
+    // Перекрёстки: цвет по самому загруженному входящему подходу.
+    const now = performance.now(), sample = now - lastSample >= 1000;
+    if (sample) lastSample = now;
+    for (const node of state.intersections.filter(n => !n.boundary)) {
+      const info = junctionInfo(node, points, carsOn);
+      const e = junctionEls.get(node.id);
+      e.dot.setAttribute('fill', COLORS[info.level]);
+      e.ring.setAttribute('stroke', selected === node.id ? '#008d85' : '#e4ebee');
+      e.label.style.display = $('show-labels').checked ? '' : 'none';
+      if (sample && info.knownCapacity > 0) {
+        const series = history.get(node.id) || [];
+        series.push(info.totalQueue / info.knownCapacity);
+        if (series.length > HISTORY_LEN) series.shift();
+        history.set(node.id, series);
       }
-      fragment.append(auto);
     }
-    for(const node of state.intersections.filter(n=>!n.boundary)){
-      const group=el('g',{class:'junction',tabindex:0,role:'button','aria-label':`Перекрёсток ${node.id}`});
-      const incoming=state.roads.filter(r=>r.to===node.id&&r.status!=='closed');
-      const known=incoming.filter(r=>Number.isFinite(r.queue)&&r.capacity>0);
-      const aggregate={queue:known.reduce((s,r)=>s+r.queue,0),capacity:known.reduce((s,r)=>s+r.capacity,0)};
-      group.append(el('circle',{cx:node.x,cy:node.y,r:22,fill:'#465562',stroke:selected===node.id?'#008d85':'#e4ebee','stroke-width':3}));
-      group.append(el('circle',{cx:node.x,cy:node.y,r:8,fill:color(aggregate),stroke:'#ffffff','stroke-width':2}));
-      if($('show-labels').checked)group.append(el('text',{x:node.x,y:node.y-28,'text-anchor':'middle',fill:'#18364b','font-size':14,'font-weight':700},node.id));
-      function choose(){selected=node.id;render();}
-      group.addEventListener('click',choose);
-      group.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}});
-      fragment.append(group);
+    $('counter').textContent = `${visible} автомобилей`;
+    renderNotifications();
+    renderCard(points, carsOn);
+  }
+
+  function junctionInfo(node, points, carsOn) {
+    const approaches = state.roads.filter(r => r.to === node.id).map(r => {
+      const ratio = ratioOf(r);
+      return {
+        road: r, dir: dirOf(points.get(r.from), node), ratio, level: levelOf(ratio),
+        cars: Number.isFinite(r.count) ? r.count : (carsOn.get(r.id) || 0)
+      };
+    }).sort((p, q) => DIRS.findIndex(d => d[0] === p.dir) - DIRS.findIndex(d => d[0] === q.dir));
+    const known = approaches.filter(a => a.ratio !== null);
+    const worst = known.length ? Math.max(...known.map(a => a.ratio)) : null;
+    const speeds = approaches.map(a => a.road.speed).filter(s => Number.isFinite(s) && s >= 0);
+    return {
+      approaches, worst, level: levelOf(worst),
+      totalQueue: known.reduce((s, a) => s + a.road.queue, 0),
+      knownCapacity: known.reduce((s, a) => s + a.road.capacity, 0),
+      avgSpeed: speeds.length ? speeds.reduce((s, x) => s + x, 0) / speeds.length : null
+    };
+  }
+
+  // ---------- Карточка перекрёстка ----------
+  function renderCard(points, carsOn) {
+    const box = $('details');
+    const node = selected && state.intersections.find(n => n.id === selected && !n.boundary);
+    if (selected && !node) selected = null;
+    if (!node) {
+      if (signatures.card !== 'empty') { signatures.card = 'empty'; box.className = 'empty'; box.textContent = 'Нажмите на перекрёсток на карте.'; }
+      return;
     }
-    // Сохраняем клавиатурный фокус при обновлении карты.
-    const focused=svg.contains(document.activeElement)?document.activeElement.getAttribute('aria-label'):null;
-    svg.replaceChildren(fragment);
-    if(focused)Array.from(svg.querySelectorAll('.junction')).find(n=>n.getAttribute('aria-label')===focused)?.focus();
-    const visible=state.vehicles.filter(car=>{
-      const road=roads.get(car.roadId),a=points.get(road.from),b=points.get(road.to);
-      const x=a.x+(b.x-a.x)*car.progress,y=a.y+(b.y-a.y)*car.progress;
-      return x>=0&&x<=720&&y>=0&&y<=600;
-    }).length;
-    $('counter').textContent=`${visible} автомобилей`;
-    fillList('notifications',state.notifications||[]);fillList('event-list',state.notifications||[]);card();
+    const info = junctionInfo(node, points, carsOn);
+    const data = {
+      id: node.id, level: info.level, worst: info.worst, speed: info.avgSpeed, phase: node.phase, mode: node.mode, rec: node.recommended,
+      rows: info.approaches.map(a => [a.dir, a.road.from, a.road.status, a.road.queue, a.road.capacity, a.level, a.cars]),
+      hist: history.get(node.id) || []
+    };
+    const sig = JSON.stringify(data);
+    if (sig === signatures.card) return;     // не пересоздаём DOM без изменений
+    signatures.card = sig;
+    box.className = '';
+
+    const head = h('div', 'card-head');
+    head.append(h('strong', '', node.id));
+    const close = h('button', 'card-close', '×');
+    close.type = 'button'; close.setAttribute('aria-label', 'Закрыть карточку');
+    close.addEventListener('click', () => select(null));
+    head.append(close);
+
+    const pill = h('div', 'pill ' + info.level,
+      info.worst === null ? LEVEL_TEXT.gray : `${LEVEL_TEXT[info.level]} · самый загруженный подход ${pct(info.worst)}`);
+
+    const facts = h('dl', 'facts');
+    const fact = (k, v) => { facts.append(h('dt', '', k), h('dd', '', v)); };
+    fact('Режим', node.mode ? (MODES[node.mode] || node.mode) : 'нет данных');
+    fact('Текущая фаза', node.phase ? (PHASES[node.phase] || node.phase) : 'нет данных');
+    fact('Средняя скорость', info.avgSpeed === null ? 'нет данных' : `${Math.round(info.avgSpeed)} км/ч`);
+    const rec = node.recommended;
+    fact('Рекомендуемый зелёный', rec && Number.isFinite(rec.nsGreen) && Number.isFinite(rec.ewGreen)
+      ? `Север–Юг ${rec.nsGreen} с · Восток–Запад ${rec.ewGreen} с` : 'нет данных');
+
+    const table = h('table', 'approaches');
+    table.append(h('caption', '', 'Подходы к перекрёстку'));
+    const thead = h('tr'); ['Подход', 'Очередь', 'Авто'].forEach(t => thead.append(h('th', '', t)));
+    table.append(thead);
+    for (const a of info.approaches) {
+      const tr = h('tr'), first = h('td');
+      const dot = h('i', 'dot ' + a.level); first.append(dot, document.createTextNode(` ${DIRS.find(d => d[0] === a.dir)[1]} (${a.road.from})`));
+      const q = a.road.status === 'closed' ? 'Закрыт'
+        : Number.isFinite(a.road.queue) ? `${a.road.queue} / ${a.road.capacity}` + (a.ratio !== null ? ` (${pct(a.ratio)})` : '') : 'нет данных';
+      tr.append(first, h('td', '', q + (a.road.status === 'slow' ? ' · затруднено' : '')), h('td', '', String(a.cars)));
+      table.append(tr);
+    }
+
+    const chart = h('div', 'spark');
+    chart.append(h('small', '', 'ОЧЕРЕДЬ, % ВМЕСТИМОСТИ'));
+    const hist = data.hist;
+    if (hist.length < 2) chart.append(h('p', 'spark-empty', 'График накапливается…'));
+    else {
+      const s = el('svg', {viewBox: '0 0 200 56', role: 'img', 'aria-label': 'График очереди за последние секунды', class: 'spark-svg'});
+      const y = v => 52 - Math.min(1, v) * 48, x = i => 2 + i * 196 / (HISTORY_LEN - 1);
+      const off = HISTORY_LEN - hist.length;
+      for (const t of [thr.low, thr.high]) s.append(el('line', {x1: 0, x2: 200, y1: y(t), y2: y(t), stroke: '#d5dde3', 'stroke-dasharray': '3 3'}));
+      const pts = hist.map((v, i) => `${x(i + off).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+      s.append(el('polyline', {points: pts, fill: 'none', stroke: COLORS[info.level], 'stroke-width': 2, 'stroke-linejoin': 'round'}));
+      chart.append(s, h('p', 'spark-cap', `Последние ${hist.length} с`));
+    }
+    box.replaceChildren(head, pill, facts, table, chart);
   }
-  function validate(s){
-    if(!s||!['intersections','roads','vehicles'].every(k=>Array.isArray(s[k])))throw Error('Нужны массивы intersections, roads, vehicles');
-    const points=new Map(s.intersections.map(n=>[n.id,n]));
-    if(points.size!==s.intersections.length||s.intersections.some(n=>typeof n.id!=='string'||!Number.isFinite(n.x)||!Number.isFinite(n.y)))throw Error('Некорректные перекрёстки');
-    const roads=new Map(s.roads.map(r=>[r.id,r]));
-    if(roads.size!==s.roads.length||s.roads.some(r=>!points.has(r.from)||!points.has(r.to)||Math.hypot(points.get(r.from).x-points.get(r.to).x,points.get(r.from).y-points.get(r.to).y)===0))throw Error('Некорректные дороги');
-    if(s.vehicles.some(v=>!roads.has(v.roadId)||!Number.isFinite(v.progress)||v.progress<0||v.progress>1))throw Error('Некорректные автомобили');
-    if(s.notifications!==undefined&&(!Array.isArray(s.notifications)||s.notifications.some(x=>typeof x!=='string')))throw Error('Некорректные уведомления');
+
+  // ---------- Уведомления ----------
+  function normalizeNote(n) {
+    if (typeof n === 'string') return {level: 'info', text: n};
+    return {level: ['info', 'warn', 'alert'].includes(n.level) ? n.level : 'info', text: n.text, time: n.time, intersectionId: n.intersectionId};
   }
-  // Точка подключения будущего сервера. API endpoint пока не существует.
-  window.TrafficMap={setState(snapshot){validate(snapshot);state=JSON.parse(JSON.stringify(snapshot));demo=false;$('source').textContent='Внешний источник данных';render();}};
-  document.querySelectorAll('nav button').forEach(button=>button.addEventListener('click',()=>{
-    document.querySelectorAll('.page').forEach(page=>page.hidden=page.id!==button.dataset.page);
-    document.querySelectorAll('nav button').forEach(b=>b.removeAttribute('aria-current'));
-    button.setAttribute('aria-current','page');
-  }));
-  ['show-cars','show-labels'].forEach(id=>$(id).addEventListener('change',render));
-  const start=performance.now();
-  function tick(){if(demo){state=window.TrafficDemo.snapshot((performance.now()-start)/1000);render();}}
-  tick();setInterval(tick,100);
+  function renderNotifications() {
+    const notes = (state.notifications || []).map(normalizeNote).slice(0, MAX_NOTES);
+    const sig = JSON.stringify(notes);
+    if (sig === signatures.notes) return;
+    signatures.notes = sig;
+    for (const id of ['notifications', 'event-list']) {
+      const list = $(id);
+      if (!notes.length) { list.replaceChildren(h('li', 'note-empty', 'Уведомлений нет.')); continue; }
+      list.replaceChildren(...notes.map(n => {
+        const li = h('li', 'note-' + n.level);
+        if (n.time) li.append(h('time', '', n.time + ' '));
+        li.append(document.createTextNode(n.text));
+        const target = n.intersectionId;
+        if (target && state.intersections.some(x => x.id === target)) {
+          li.classList.add('note-link'); li.tabIndex = 0; li.setAttribute('role', 'button');
+          const go = () => { select(target); showPage('map'); };
+          li.addEventListener('click', go);
+          li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+        }
+        return li;
+      }));
+    }
+  }
+
+  // ---------- Действия интерфейса ----------
+  function select(id) { selected = id; signatures.card = null; if (state) update(); }
+  function showPage(name) {
+    document.querySelectorAll('.page').forEach(p => { p.hidden = p.id !== name; });
+    document.querySelectorAll('nav button').forEach(b => {
+      if (b.dataset.page === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+  }
+  function updateLegend() {
+    $('legend-green').textContent = `Очередь < ${Math.round(thr.low * 100)} %`;
+    $('legend-yellow').textContent = `${Math.round(thr.low * 100)}–${Math.round(thr.high * 100)} %`;
+    $('legend-red').textContent = `> ${Math.round(thr.high * 100)} %`;
+  }
+
+  function validate(s) {
+    if (!s || !['intersections', 'roads', 'vehicles'].every(k => Array.isArray(s[k]))) throw Error('Нужны массивы intersections, roads, vehicles');
+    const points = new Map(s.intersections.map(n => [n && n.id, n]));
+    if (points.size !== s.intersections.length || s.intersections.some(n => typeof n.id !== 'string' || !Number.isFinite(n.x) || !Number.isFinite(n.y))) throw Error('Некорректные перекрёстки');
+    const roads = new Map(s.roads.map(r => [r && r.id, r]));
+    if (roads.size !== s.roads.length || s.roads.some(r => typeof r.id !== 'string' || !points.has(r.from) || !points.has(r.to) ||
+      Math.hypot(points.get(r.from).x - points.get(r.to).x, points.get(r.from).y - points.get(r.to).y) === 0)) throw Error('Некорректные дороги');
+    if (s.roads.some(r => !(r.capacity > 0) || !['open', 'slow', 'closed'].includes(r.status) ||
+      (r.queue !== null && r.queue !== undefined && !(Number.isFinite(r.queue) && r.queue >= 0)))) throw Error('Некорректные очередь, вместимость или статус дороги (open / slow / closed)');
+    if (new Set(s.vehicles.map(v => v && v.id)).size !== s.vehicles.length) throw Error('Повторяющиеся ID автомобилей');
+    if (s.vehicles.some(v => !roads.has(v.roadId) || !Number.isFinite(v.progress) || v.progress < 0 || v.progress > 1)) throw Error('Некорректные автомобили');
+    if (s.notifications !== undefined && (!Array.isArray(s.notifications) ||
+      s.notifications.some(x => typeof x !== 'string' && !(x && typeof x.text === 'string')))) throw Error('Некорректные уведомления');
+  }
+
+  // Точка подключения сервера: вызывайте setState не реже раза в секунду.
+  window.TrafficMap = {
+    setState(snapshot) {
+      validate(snapshot);
+      state = JSON.parse(JSON.stringify(snapshot));
+      demo = false; $('source').textContent = 'Внешний источник данных';
+      update();
+    }
+  };
+
+  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => showPage(b.dataset.page)));
+  ['show-cars', 'show-labels'].forEach(id => $(id).addEventListener('change', () => state && update()));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && selected) select(null); });
+
+  function applyThresholds() {
+    const low = Number($('thr-low').value), high = Number($('thr-high').value), msg = $('thr-msg');
+    if (!(low > 0 && high <= 100 && low < high)) { msg.textContent = 'Нужно 0 < нижний < верхний ≤ 100.'; return; }
+    msg.textContent = ''; thr.low = low / 100; thr.high = high / 100; updateLegend(); if (state) update();
+  }
+  ['thr-low', 'thr-high'].forEach(id => $(id).addEventListener('input', applyThresholds));
+  updateLegend();
+
+  const start = performance.now();
+  function tick() { if (demo) { state = window.TrafficDemo.snapshot((performance.now() - start) / 1000); update(); } }
+  tick(); setInterval(tick, 100);
 })();
