@@ -7,8 +7,11 @@
   const sx = x => 120 + x * 0.8, sy = y => 80 + y * (220 / 300);
   const STATUS = {idle: 'Не запущено', running: 'Идёт моделирование', paused: 'Пауза', completed: 'Завершено'};
 
-  let network = null, last = null, busy = false;
+  const RUN_STATUS = {running: 'идёт', paused: 'пауза', completed: 'завершён', stopped: 'остановлен'};
 
+  let network = null, last = null, busy = false, viewing = null, lastStatus = null;
+
+  const LIVE_NOTE = 'Данные с сервера: машины и светофоры считает модель Баямана, запуски и снимки состояния сохраняются в базе данных.';
   const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
   async function api(path, body) {
@@ -61,6 +64,8 @@
 
   function render(msg) {
     last = msg;
+    if (msg.status !== lastStatus) { lastStatus = msg.status; loadRuns(); }
+    if (viewing) return; // на карте сохранённый запуск — живые данные не перерисовываем
     window.TrafficMap.setState(toSnapshot(msg));
     $('source').textContent = 'Сервер · модель Баямана';
     const run = msg.run, st = msg.state;
@@ -79,7 +84,60 @@
     });
   }
 
+  // ---------- Сохранённые запуски ----------
+  async function loadRuns() {
+    let runs;
+    try { runs = await api('/api/runs?limit=20'); } catch (e) { return; }
+    $('runs-panel').hidden = false;
+    const table = $('runs-table');
+    const head = document.createElement('tr');
+    ['№', 'Сценарий', 'Seed', 'Статус', 'Модельное время', 'Завершено поездок', 'Начат', ''].forEach(t => {
+      const th = document.createElement('th'); th.textContent = t; head.append(th);
+    });
+    if (!runs.length) {
+      const tr = document.createElement('tr'), td = document.createElement('td');
+      td.colSpan = 8; td.textContent = 'Запусков пока нет.'; tr.append(td);
+      table.replaceChildren(head, tr);
+      return;
+    }
+    table.replaceChildren(head, ...runs.map(r => {
+      const tr = document.createElement('tr');
+      if (viewing === r.id) tr.className = 'viewing';
+      const trips = r.summary ? r.summary.completed_trips : '—';
+      const started = new Date(r.created_at).toLocaleString('ru-RU', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+      [r.id, r.scenario, r.seed, RUN_STATUS[r.status] || r.status, mmss(r.model_time_s), trips, started].forEach(v => {
+        const td = document.createElement('td'); td.textContent = String(v); tr.append(td);
+      });
+      const td = document.createElement('td'), b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn'; b.textContent = 'Показать';
+      b.addEventListener('click', () => showRun(r));
+      td.append(b); tr.append(td);
+      return tr;
+    }));
+  }
+
+  async function showRun(run) {
+    const states = await api(`/api/runs/${run.id}/states?from_s=${Math.max(0, run.model_time_s - 0.001)}&limit=1`);
+    if (!states.length) { $('sim-msg').textContent = `У запуска №${run.id} нет сохранённых снимков.`; return; }
+    viewing = run.id;
+    const snap = states[0];
+    window.TrafficMap.setState(toSnapshot({status: run.status, run: {...run}, state: snap.state}));
+    $('source').textContent = `Сохранённый запуск №${run.id}`;
+    $('runs-live').hidden = false;
+    $('map-note').textContent = `На карте — состояние запуска №${run.id} (${run.scenario}, seed ${run.seed}) на ${mmss(snap.model_time_s)} из базы данных.`;
+    loadRuns();
+  }
+
+  function backToLive() {
+    viewing = null;
+    $('runs-live').hidden = true;
+    $('map-note').textContent = LIVE_NOTE;
+    if (last) render(last);
+    loadRuns();
+  }
+
   async function command(fn) {
+    if (viewing) backToLive();
     busy = true; $('sim-msg').textContent = '';
     if (last) render(last);
     try { await fn(); } catch (e) { $('sim-msg').textContent = e.message; }
@@ -108,7 +166,8 @@
       return; // сервера нет — работает демо
     }
     $('sim-panel').hidden = false;
-    $('map-note').textContent = 'Данные с сервера: машины и светофоры считает модель Баямана, запуски и снимки состояния сохраняются в базе данных.';
+    $('map-note').textContent = LIVE_NOTE;
+    $('runs-live').addEventListener('click', backToLive);
     $('sim-start').addEventListener('click', () => command(() => api('/api/simulation/start', {
       scenario: $('sim-scenario').value, seed: Number($('sim-seed').value) || 0,
       speed: last ? last.speed : 1

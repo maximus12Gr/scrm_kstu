@@ -50,3 +50,7 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 .sim-speed button[aria-pressed=true]{background:#e3f3f1;color:#006c63;font-weight:700}
 .sim-facts{display:flex;flex-wrap:wrap;gap:6px 24px}.sim-facts dt{margin-top:0}.sim-facts dd{border:0;padding:0;margin:0;font-size:14px}
 .sim-panel .error{flex-basis:100%;margin:0;min-height:0}
+.runs-panel{margin-top:24px}.runs-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.runs-head h3{margin:0}
+.runs-hint{font-size:12px;margin:6px 0 12px}.runs-wrap{overflow-x:auto}
+.runs{width:100%;border-collapse:collapse;font-size:13px}.runs th{text-align:left;font-size:10px;letter-spacing:.5px;color:#7a8c98;font-weight:600;border-bottom:1px solid #edf1f4;padding:6px 8px}
+.runs td{padding:8px;border-bottom:1px solid #f1f4f6;color:#234251;white-space:nowrap}.runs tr.viewing td{background:#e3f3f1}.runs .btn{padding:4px 10px;font-size:12px}
