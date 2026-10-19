@@ -35,6 +35,11 @@ window.TrafficDemo = (() => {
     });
     return {segments,total:segments.reduce((sum,s)=>sum+s.length,0)};
   });
+  // Фазы фиксированного режима из ТЗ (п. 6.1): цикл 90 с = 2 × (41 зелёный + 3 жёлтый + 1 все красные).
+  function phaseAt(t){
+    const c=t%90;
+    return c<41?'NS_GREEN':c<44?'NS_YELLOW':c<45?'ALL_RED':c<86?'EW_GREEN':c<89?'EW_YELLOW':'ALL_RED';
+  }
   function snapshot(seconds){
     const vehicles=paths.flatMap((path,i)=>Array.from({length:4},(_,k)=>{
       // Полный путь вместо перезапуска машины на каждом участке.
@@ -45,10 +50,25 @@ window.TrafficDemo = (() => {
       }
       return {id:`car-${i}-${k}`,roadId:path.segments[0].roadId,progress:0};
     }));
-    return {intersections,roads:roads.map((road,i)=>({...road,queue:(i*7)%19})),vehicles,
-      notifications:['Демо: 12 въездов и выездов на границах карты.',
-      'Машины проходят карту насквозь. Правила светофоров и дистанции ещё не подключены.',
-      'Цвета дорог показывают тестовые очереди, а не сигналы светофоров.']};
+    // Очередь плавно меняется со временем, чтобы цвета дорог были видны в динамике.
+    // Результат зависит только от времени, поэтому демо повторяемо.
+    const demoRoads=roads.map((road,i)=>{
+      const wave=.5+.5*Math.sin(seconds/20+i*1.7);
+      const ratio=.68*wave*wave*wave;               // чаще свободно, затор — редкий пик
+      const unknown=road.id==='I6-E2';              // пример дороги без данных (серый цвет)
+      return {...road,queue:unknown?null:Math.round(ratio*road.capacity),speed:unknown?null:Math.round(15+40*(1-ratio))};
+    });
+    const demoNodes=intersections.map(n=>n.boundary?n:{...n,mode:'fixed',phase:phaseAt(seconds),recommended:{nsGreen:41,ewGreen:41}});
+    // Демо-уведомления: затор там, где самый загруженный подход выше 60 %.
+    const alerts=demoNodes.filter(n=>!n.boundary).flatMap(n=>{
+      const incoming=demoRoads.filter(r=>r.to===n.id&&Number.isFinite(r.queue));
+      const worst=Math.max(...incoming.map(r=>r.queue/r.capacity));
+      return worst>.6?[{level:'alert',text:`Высокая загруженность: ${n.id} (${Math.round(worst*100)} %)`,intersectionId:n.id}]:[];
+    });
+    return {intersections:demoNodes,roads:demoRoads,vehicles,notifications:[...alerts,
+      {level:'info',text:'Демо: 12 въездов и выездов на границах карты.'},
+      {level:'warn',text:'Дорога I6 → E2 без данных о загрузке (серый цвет).'},
+      {level:'info',text:'Машины едут по прямым маршрутам; сигналы светофоров и дистанция в демо не соблюдаются.'}]};
   }
   return {snapshot};
 })();
