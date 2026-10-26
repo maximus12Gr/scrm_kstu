@@ -1,4 +1,5 @@
 from pathlib import Path
+import secrets
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +32,10 @@ class Settings(BaseSettings):
     dispatcher_password: str = "dispatcher123"
     analyst_username: str = "analyst"
     analyst_password: str = "analyst123"
+
+    # Ключ можно задать через AUTH_SECRET; без настройки действует только до перезапуска.
+    auth_secret: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
+    auth_token_ttl_s: int = Field(28800, gt=0)
 
 
 settings = Settings()

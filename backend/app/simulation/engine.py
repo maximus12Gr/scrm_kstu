@@ -17,6 +17,9 @@ class SimulationEngine(Protocol):
     def get_state(self) -> dict:
         """Текущее состояние сети для интерфейса и для сохранения в БД."""
 
+    def signal_signature(self) -> tuple[tuple[str, str, str], ...]:
+        """Фазы сигналов для публикации границ фаз в реальном времени."""
+
     @property
     def finished(self) -> bool:
         """True, когда сценарий закончился (время модели >= длительности)."""

@@ -159,6 +159,11 @@ def validate_network(data: dict) -> None:
         signals = data["signal_defaults"]
         for name in ("green_s", "yellow_s", "all_red_s"):
             _number(signals.get(name), f"Сигналы: {name}", positive=True)
+        for name in ("min_green_s", "max_green_s"):
+            if name in signals:
+                _number(signals[name], f"Сигналы: {name}", positive=True)
+        if signals.get("min_green_s", 15) > signals.get("max_green_s", 60):
+            raise NetworkFileError("Минимальное время зелёного не может быть больше максимального")
         cycle = 2 * sum(signals[name] for name in ("green_s", "yellow_s", "all_red_s"))
         if "cycle_s" in signals and signals["cycle_s"] != cycle:
             raise NetworkFileError("Длительность цикла не совпадает с суммой длительностей фаз")
@@ -243,6 +248,10 @@ def load_network_file(db: Session, path: Path | None = None) -> Network:
 
 
 def get_active_network(db: Session) -> Network | None:
+    if _active_network_id is not None:
+        active = db.get(Network, _active_network_id)
+        if active is not None:
+            return active
     return db.scalar(select(Network).order_by(Network.id.desc()).limit(1))
 
 

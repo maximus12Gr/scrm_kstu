@@ -23,6 +23,8 @@ def client():
 
     Base.metadata.drop_all(bind=engine)
     with TestClient(app) as c:
+        response = c.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+        assert response.status_code == 200, response.text
         yield c
     Base.metadata.drop_all(bind=engine)
 
