@@ -75,3 +75,4 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 #source[data-connected=false]{color:#ffe3c4}#source[data-connected=false]:before{background:#e9ad62}
 #network{max-width:none;aspect-ratio:1440/1200;touch-action:pan-y}.car{pointer-events:none}.car rect,.car path{vector-effect:non-scaling-stroke}.car{filter:drop-shadow(0 1px 1px #0004)}
 @media(max-width:620px){.map-toolbar{align-items:flex-start;flex-direction:column}.live-metrics{gap:6px}.live-metrics>span{font-size:11px;padding:6px 9px}.live-metrics strong{font-size:14px;margin-left:4px}}
+
