@@ -21,6 +21,15 @@ def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
+def test_web_and_api_share_one_server(client):
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    assert client.get("/css/style.css").status_code == 200
+    assert client.get("/js/app.js").status_code == 200
+    assert client.get("/api/network").headers["content-type"] == "application/json"
+
+
 def test_network_loaded_into_db(client):
     net = client.get("/api/network").json()
     assert len([n for n in net["nodes"] if n["type"] == "intersection"]) == 9

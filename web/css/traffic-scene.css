@@ -1,0 +1,26 @@
+/* Цвета ламп задаются актуальным снимком сервера, без независимых анимаций. */
+.traffic-scene-crosswalks,
+.traffic-scene-pedestrians,
+.traffic-scene-signals { pointer-events: none; }
+
+.traffic-signal-lamp.light-active {
+  stroke: #fff6d5;
+  stroke-width: 1.2;
+  filter: drop-shadow(0 0 4px var(--lamp-color));
+}
+
+.pedestrian-signal .pedestrian-red.light-active {
+  stroke: #ffaaa0;
+  stroke-width: .8;
+  filter: drop-shadow(0 0 2px #ff554f);
+}
+
+.pedestrian-signal .pedestrian-green.light-active {
+  stroke: #adffce;
+  stroke-width: .8;
+  filter: drop-shadow(0 0 2px #3ee49a);
+}
+
+.crosswalk[data-signal="walk"] .zebra-stripe { fill: #fffdf0; }
+.pedestrian.is-waiting { opacity: .95; }
+.pedestrian.is-crossing { opacity: 1; }

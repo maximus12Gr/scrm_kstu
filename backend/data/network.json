@@ -1,0 +1,775 @@
+{
+  "name": "Условная сеть 3x3",
+  "version": 1,
+  "pedestrian_defaults": {
+    "enabled": true,
+    "initial_waiting": 2,
+    "arrival_rate_ped_h": 120,
+    "walking_speed_m_s": 1.4,
+    "crossing_length_m": 14,
+    "clearance_buffer_s": 2,
+    "arrival_rates_ped_h": {}
+  },
+  "coordinates": "метры; x — на восток, y — на юг (как на экране)",
+  "turn_probabilities": {
+    "straight": 0.7,
+    "right": 0.15,
+    "left": 0.15
+  },
+  "signal_defaults": {
+    "cycle_s": 90,
+    "green_s": 41,
+    "yellow_s": 3,
+    "all_red_s": 1,
+    "min_green_s": 15,
+    "max_green_s": 60
+  },
+  "nodes": [
+    {
+      "id": "I1",
+      "type": "intersection",
+      "x": 300,
+      "y": 300
+    },
+    {
+      "id": "I2",
+      "type": "intersection",
+      "x": 600,
+      "y": 300
+    },
+    {
+      "id": "I3",
+      "type": "intersection",
+      "x": 900,
+      "y": 300
+    },
+    {
+      "id": "I4",
+      "type": "intersection",
+      "x": 300,
+      "y": 600
+    },
+    {
+      "id": "I5",
+      "type": "intersection",
+      "x": 600,
+      "y": 600
+    },
+    {
+      "id": "I6",
+      "type": "intersection",
+      "x": 900,
+      "y": 600
+    },
+    {
+      "id": "I7",
+      "type": "intersection",
+      "x": 300,
+      "y": 900
+    },
+    {
+      "id": "I8",
+      "type": "intersection",
+      "x": 600,
+      "y": 900
+    },
+    {
+      "id": "I9",
+      "type": "intersection",
+      "x": 900,
+      "y": 900
+    },
+    {
+      "id": "N1",
+      "type": "gate",
+      "x": 300,
+      "y": 100,
+      "side": "north"
+    },
+    {
+      "id": "S1",
+      "type": "gate",
+      "x": 300,
+      "y": 1100,
+      "side": "south"
+    },
+    {
+      "id": "N2",
+      "type": "gate",
+      "x": 600,
+      "y": 100,
+      "side": "north"
+    },
+    {
+      "id": "S2",
+      "type": "gate",
+      "x": 600,
+      "y": 1100,
+      "side": "south"
+    },
+    {
+      "id": "N3",
+      "type": "gate",
+      "x": 900,
+      "y": 100,
+      "side": "north"
+    },
+    {
+      "id": "S3",
+      "type": "gate",
+      "x": 900,
+      "y": 1100,
+      "side": "south"
+    },
+    {
+      "id": "W1",
+      "type": "gate",
+      "x": 100,
+      "y": 300,
+      "side": "west"
+    },
+    {
+      "id": "E1",
+      "type": "gate",
+      "x": 1100,
+      "y": 300,
+      "side": "east"
+    },
+    {
+      "id": "W2",
+      "type": "gate",
+      "x": 100,
+      "y": 600,
+      "side": "west"
+    },
+    {
+      "id": "E2",
+      "type": "gate",
+      "x": 1100,
+      "y": 600,
+      "side": "east"
+    },
+    {
+      "id": "W3",
+      "type": "gate",
+      "x": 100,
+      "y": 900,
+      "side": "west"
+    },
+    {
+      "id": "E3",
+      "type": "gate",
+      "x": 1100,
+      "y": 900,
+      "side": "east"
+    }
+  ],
+  "roads": [
+    {
+      "id": "I1-I2",
+      "from": "I1",
+      "to": "I2",
+      "length_m": 250,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 35,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I2-I1",
+      "from": "I2",
+      "to": "I1",
+      "length_m": 250,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 35,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I2-I3",
+      "from": "I2",
+      "to": "I3",
+      "length_m": 300,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I3-I2",
+      "from": "I3",
+      "to": "I2",
+      "length_m": 300,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I4-I5",
+      "from": "I4",
+      "to": "I5",
+      "length_m": 300,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I5-I4",
+      "from": "I5",
+      "to": "I4",
+      "length_m": 300,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I5-I6",
+      "from": "I5",
+      "to": "I6",
+      "length_m": 350,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 50,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I6-I5",
+      "from": "I6",
+      "to": "I5",
+      "length_m": 350,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 50,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I7-I8",
+      "from": "I7",
+      "to": "I8",
+      "length_m": 400,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 57,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I8-I7",
+      "from": "I8",
+      "to": "I7",
+      "length_m": 400,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 57,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I8-I9",
+      "from": "I8",
+      "to": "I9",
+      "length_m": 300,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I9-I8",
+      "from": "I9",
+      "to": "I8",
+      "length_m": 300,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I1-I4",
+      "from": "I1",
+      "to": "I4",
+      "length_m": 300,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I4-I1",
+      "from": "I4",
+      "to": "I1",
+      "length_m": 300,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I4-I7",
+      "from": "I4",
+      "to": "I7",
+      "length_m": 300,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I7-I4",
+      "from": "I7",
+      "to": "I4",
+      "length_m": 300,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 42,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I2-I5",
+      "from": "I2",
+      "to": "I5",
+      "length_m": 250,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 35,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I5-I2",
+      "from": "I5",
+      "to": "I2",
+      "length_m": 250,
+      "speed_limit_kmh": 60,
+      "capacity_veh": 35,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I5-I8",
+      "from": "I5",
+      "to": "I8",
+      "length_m": 400,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 57,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I8-I5",
+      "from": "I8",
+      "to": "I5",
+      "length_m": 400,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 57,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I3-I6",
+      "from": "I3",
+      "to": "I6",
+      "length_m": 350,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 50,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I6-I3",
+      "from": "I6",
+      "to": "I3",
+      "length_m": 350,
+      "speed_limit_kmh": 40,
+      "capacity_veh": 50,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I6-I9",
+      "from": "I6",
+      "to": "I9",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "I9-I6",
+      "from": "I9",
+      "to": "I6",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "internal"
+    },
+    {
+      "id": "N1-I1",
+      "from": "N1",
+      "to": "I1",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I1-N1",
+      "from": "I1",
+      "to": "N1",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "S1-I7",
+      "from": "S1",
+      "to": "I7",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I7-S1",
+      "from": "I7",
+      "to": "S1",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "N2-I2",
+      "from": "N2",
+      "to": "I2",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I2-N2",
+      "from": "I2",
+      "to": "N2",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "S2-I8",
+      "from": "S2",
+      "to": "I8",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I8-S2",
+      "from": "I8",
+      "to": "S2",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "N3-I3",
+      "from": "N3",
+      "to": "I3",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I3-N3",
+      "from": "I3",
+      "to": "N3",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "S3-I9",
+      "from": "S3",
+      "to": "I9",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I9-S3",
+      "from": "I9",
+      "to": "S3",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "W1-I1",
+      "from": "W1",
+      "to": "I1",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I1-W1",
+      "from": "I1",
+      "to": "W1",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "E1-I3",
+      "from": "E1",
+      "to": "I3",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I3-E1",
+      "from": "I3",
+      "to": "E1",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "W2-I4",
+      "from": "W2",
+      "to": "I4",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I4-W2",
+      "from": "I4",
+      "to": "W2",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "E2-I6",
+      "from": "E2",
+      "to": "I6",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I6-E2",
+      "from": "I6",
+      "to": "E2",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "W3-I7",
+      "from": "W3",
+      "to": "I7",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I7-W3",
+      "from": "I7",
+      "to": "W3",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    },
+    {
+      "id": "E3-I9",
+      "from": "E3",
+      "to": "I9",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "entry"
+    },
+    {
+      "id": "I9-E3",
+      "from": "I9",
+      "to": "E3",
+      "length_m": 200,
+      "speed_limit_kmh": 50,
+      "capacity_veh": 28,
+      "status": "open",
+      "kind": "exit"
+    }
+  ],
+  "gates": [
+    {
+      "id": "N1",
+      "intersection": "I1",
+      "side": "north"
+    },
+    {
+      "id": "S1",
+      "intersection": "I7",
+      "side": "south"
+    },
+    {
+      "id": "N2",
+      "intersection": "I2",
+      "side": "north"
+    },
+    {
+      "id": "S2",
+      "intersection": "I8",
+      "side": "south"
+    },
+    {
+      "id": "N3",
+      "intersection": "I3",
+      "side": "north"
+    },
+    {
+      "id": "S3",
+      "intersection": "I9",
+      "side": "south"
+    },
+    {
+      "id": "W1",
+      "intersection": "I1",
+      "side": "west"
+    },
+    {
+      "id": "E1",
+      "intersection": "I3",
+      "side": "east"
+    },
+    {
+      "id": "W2",
+      "intersection": "I4",
+      "side": "west"
+    },
+    {
+      "id": "E2",
+      "intersection": "I6",
+      "side": "east"
+    },
+    {
+      "id": "W3",
+      "intersection": "I7",
+      "side": "west"
+    },
+    {
+      "id": "E3",
+      "intersection": "I9",
+      "side": "east"
+    }
+  ],
+  "scenarios": {
+    "S1": {
+      "name": "Обычный день",
+      "duration_s": 3600,
+      "entry_rates_veh_h": {
+        "N1": 300,
+        "S1": 300,
+        "N2": 300,
+        "S2": 300,
+        "N3": 300,
+        "S3": 300,
+        "W1": 300,
+        "E1": 300,
+        "W2": 300,
+        "E2": 300,
+        "W3": 300,
+        "E3": 300
+      }
+    },
+    "S2": {
+      "name": "Час пик",
+      "duration_s": 3600,
+      "entry_rates_veh_h": {
+        "N1": 650,
+        "S1": 250,
+        "N2": 750,
+        "S2": 250,
+        "N3": 650,
+        "S3": 250,
+        "W1": 250,
+        "E1": 250,
+        "W2": 250,
+        "E2": 250,
+        "W3": 250,
+        "E3": 250
+      }
+    },
+    "S3": {
+      "name": "Перекрытие дороги",
+      "duration_s": 3600,
+      "entry_rates_veh_h": {
+        "N1": 300,
+        "S1": 300,
+        "N2": 300,
+        "S2": 300,
+        "N3": 300,
+        "S3": 300,
+        "W1": 300,
+        "E1": 300,
+        "W2": 300,
+        "E2": 300,
+        "W3": 300,
+        "E3": 300
+      },
+      "events": [
+        {
+          "at_s": 1200,
+          "duration_s": 900,
+          "road": "I5-I6",
+          "status": "closed"
+        }
+      ]
+    }
+  }
+}

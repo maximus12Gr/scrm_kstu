@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasPath, BaseModel, ConfigDict, Field
 
 
 class StartRequest(BaseModel):
@@ -43,6 +43,9 @@ class NetworkOut(BaseModel):
     loaded_at: datetime
     turn_probabilities: dict
     signal_defaults: dict
+    pedestrian_defaults: dict | None = Field(
+        default=None, validation_alias=AliasPath("raw", "pedestrian_defaults")
+    )
     nodes: list[NodeOut]
     roads: list[RoadOut]
 

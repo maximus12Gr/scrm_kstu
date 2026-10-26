@@ -22,6 +22,10 @@ def scenarios(db: Session = Depends(get_db)):
     if not net:
         raise HTTPException(404, "Сеть не загружена")
     return [
-        ScenarioOut(code=code, name=sc["name"], duration_s=sc["duration_minutes"] * 60)
+        ScenarioOut(
+            code=code,
+            name=sc["name"],
+            duration_s=sc.get("duration_s", sc.get("duration_minutes", 60) * 60),
+        )
         for code, sc in net.scenarios.items()
     ]

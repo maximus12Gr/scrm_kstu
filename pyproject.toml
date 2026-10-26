@@ -1,5 +1,4 @@
-# Project test configuration. Run from the repository root with
-# `py -m pytest tests`.
+# Project test configuration.
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["backend", "src"]
+testpaths = ["backend/tests", "tests"]
