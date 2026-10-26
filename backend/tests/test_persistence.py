@@ -56,6 +56,9 @@ with TestClient(app) as client:
     assert second["run"]["summary"]["model_time_s"] > 0
     assert second["states"][0]["model_time_s"] == 0
     assert second["states"][-1]["model_time_s"] > 0
+    assert second["states"][-1]["state"]["pedestrians"]
+    assert len(second["states"][-1]["state"]["crosswalks"]) == 36
+    assert "lights" in second["states"][-1]["state"]["signals"]["I5"]
     assert second["status"]["status"] == "idle"
 
 
@@ -81,12 +84,15 @@ with TestClient(app) as client:
         with SessionLocal() as db:
             changed = load_network_file(db, path).id
         assert client.get('/api/network').json()['id'] == changed
+        assert client.get(f'/api/runs/{run_id}/network').json()['id'] == original
         with SessionLocal() as db:
             restored = load_network_file(db).id
     print(json.dumps({'original':original, 'changed':changed, 'restored':restored,
                       'active':client.get('/api/network').json()['id'],
+                      'historical':client.get(f'/api/runs/{run_id}/network').json()['id'],
                       'run_network':client.get(f'/api/runs/{run_id}').json()['network_id']}))
 ''', tmp_path / "versions.db")
     assert result["changed"] != result["original"]
     assert result["restored"] == result["active"] == result["original"]
     assert result["run_network"] == result["original"]
+    assert result["historical"] == result["original"]

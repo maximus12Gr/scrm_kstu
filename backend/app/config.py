@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Шаг модели, с
     sim_dt: float = Field(0.1, gt=0)
     # Как часто (в реальных секундах) отправлять состояние в интерфейс
-    broadcast_interval: float = Field(0.5, gt=0)
+    broadcast_interval: float = Field(0.1, gt=0)
     # Как часто (в модельных секундах) сохранять снимок состояния в БД
     snapshot_interval: float = Field(10.0, gt=0)
 

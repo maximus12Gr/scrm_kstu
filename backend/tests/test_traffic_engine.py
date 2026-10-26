@@ -18,6 +18,7 @@ def network():
 def empty_engine(network, scenario="S1"):
     network = copy.deepcopy(network)
     network["scenarios"][scenario]["entry_rates_veh_h"] = {}
+    network["pedestrian_defaults"] = {"enabled": False}
     return TrafficEngine(network, scenario, 42)
 
 
@@ -34,16 +35,26 @@ def test_car_cannot_cross_on_yellow_or_red(network, time_s):
     assert not engine.on_road["I1-I4"]
 
 
-def test_car_crosses_on_green_and_moves_only_once_per_tick(network):
+def test_car_enters_junction_on_green_then_exits_after_clearance_time(network):
     engine = empty_engine(network)
     engine.time = 10
     road = engine.roads["N1-I1"]
     car = _Vehicle(1, road.id, pos=road.length - 1, v=10, next_road="I1-I4")
     engine.on_road[road.id] = [car]
     engine.step(0.1)
-    assert car.road == "I1-I4"
-    assert 0 <= car.pos < 0.1
+    assert car.road == road.id
+    assert not engine.on_road[road.id]
+    state = engine.get_state()
+    assert state["vehicles"][0]["junction"] == {
+        "intersection": "I1", "from_road": road.id, "to_road": "I1-I4", "progress": 0,
+    }
+    assert not engine._has_space("I1-I4")
     assert engine.get_state()["stats"]["vehicles_in_network"] == 1
+    engine.step(1)
+    assert engine.get_state()["vehicles"][0]["junction"]["progress"] == pytest.approx(0.5)
+    engine.step(1)
+    assert car.road == "I1-I4" and car.pos == 0
+    assert "junction" not in engine.get_state()["vehicles"][0]
 
 
 def test_full_destination_blocks_intersection_even_if_entrance_is_clear(network):
@@ -72,7 +83,9 @@ def test_simultaneous_turns_reserve_destination_capacity(network):
             _Vehicle(number, road_id, pos=road.length - 0.6, v=10, next_road=destination)
         ]
     engine.step(0.1)
-    assert len(engine.on_road[destination]) == 1
+    assert not engine.on_road[destination]
+    assert len(engine.transits) == 1
+    assert engine.transits["I1"].to_road == destination
     assert len(engine._vehicles()) == 2
     assert sum(bool(engine.on_road[road_id]) for road_id in ("N1-I1", "I4-I1")) == 1
 

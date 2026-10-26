@@ -1,7 +1,9 @@
 """Deterministic single-lane traffic model for the first project milestone.
 
 Cars accelerate up to road limits and reserve room before entering the next
-road. Wall-clock speed belongs to the manager, outside this model.
+road. Each junction conservatively admits one car for a two-second passage;
+turns and pedestrian crossings yield to movements already in progress.
+Wall-clock speed belongs to the manager, outside this model.
 """
 
 import math
@@ -9,11 +11,14 @@ import random
 from collections import deque
 from dataclasses import dataclass, field
 
+from app.simulation.pedestrians import PedestrianModel
+
 GAP_M = 7.0  # Car length plus the minimum following distance.
 ACCEL = 2.0  # m/s²
 COMFORT_DECEL = 4.5  # m/s²
 STOP_LINE_M = 0.5
 MAX_STEP_S = 0.1
+JUNCTION_TRANSIT_S = 2.0  # One car reserves a junction while clearing it.
 
 RIGHT = {"N": "E", "E": "S", "S": "W", "W": "N"}
 LEFT = {value: key for key, value in RIGHT.items()}
@@ -47,6 +52,19 @@ class _Vehicle:
     stops: int = 0
     stopped: bool = False
     next_road: str | None = None
+
+
+@dataclass
+class _Transit:
+    vehicle: _Vehicle
+    intersection: str
+    from_road: str
+    to_road: str
+    started_at: float
+    duration: float = JUNCTION_TRANSIT_S
+
+    def progress(self, time: float) -> float:
+        return min(1.0, max(0.0, (time - self.started_at) / self.duration))
 
 
 def _heading(x0: float, y0: float, x1: float, y1: float) -> str:
@@ -109,11 +127,13 @@ class TrafficEngine:
             for gate in self.entries
         }
         self.on_road: dict[str, list[_Vehicle]] = {road_id: [] for road_id in self.roads}
+        self.transits: dict[str, _Transit] = {}
         self._next_id = 1
         self.completed = 0
         self.total_arrivals = 0
         self.total_travel_s = 0.0
         self.total_stops = 0
+        self.pedestrians = PedestrianModel(self.intersections, seed, network.get("pedestrian_defaults"))
         self._apply_events()
 
     def signal(self, intersection: str) -> dict:
@@ -121,9 +141,15 @@ class TrafficEngine:
         half = self.green + self.yellow + self.all_red
         phase = "NS" if t < half else "EW"
         tp = t if t < half else t - half
-        light = "green" if tp < self.green else "yellow" if tp < self.green + self.yellow else "red"
+        if tp < self.green:
+            light, remaining = "green", self.green - tp
+        elif tp < self.green + self.yellow:
+            light, remaining = "yellow", self.green + self.yellow - tp
+        else:
+            light, remaining = "red", half - tp
         ns, ew = (light, "red") if phase == "NS" else ("red", light)
-        return {"phase": phase, "ns": ns, "ew": ew, "mode": self.mode}
+        return {"phase": phase, "ns": ns, "ew": ew, "mode": self.mode,
+                "remaining_s": round(remaining, 6), "lights": {"NS": ns, "EW": ew}}
 
     def _light_for(self, intersection: str, heading: str) -> str:
         signal = self.signal(intersection)
@@ -157,8 +183,9 @@ class TrafficEngine:
     def _has_space(self, road_id: str, position: float = 0.0) -> bool:
         road = self.roads[road_id]
         queue = self.on_road[road_id]
+        reserved = any(transit.to_road == road_id for transit in self.transits.values())
         return (
-            road.status != "closed" and len(queue) < road.capacity
+            road.status != "closed" and not reserved and len(queue) < road.capacity
             and (not queue or min(vehicle.pos for vehicle in queue) - position >= GAP_M - 1e-9)
         )
 
@@ -181,6 +208,14 @@ class TrafficEngine:
     def _advance(self, dt: float) -> None:
         self._apply_events()
         self._spawn()
+        blocked_crosswalks = {
+            f"{transit.intersection}-{self.roads[transit.to_road].heading}"
+            for transit in self.transits.values()
+            if self.roads[transit.from_road].heading != self.roads[transit.to_road].heading
+        }
+        self.pedestrians.begin_step(
+            self.time, {node: self.signal(node) for node in self.intersections}, blocked_crosswalks,
+        )
         # Incoming cars reserve capacity immediately. Only cars present in the
         # snapshot may move, so a transfer never moves a car twice in one tick.
         initial = {road_id: sorted(queue, key=lambda vehicle: (-vehicle.pos, vehicle.id))
@@ -199,7 +234,12 @@ class TrafficEngine:
                     next_road = vehicle.next_road
                     can_cross = (
                         self._light_for(road.to, road.heading) == "green"
+                        and road.to not in self.transits
                         and next_road is not None and self._has_space(next_road)
+                        and not (
+                            self.roads[next_road].heading != road.heading
+                            and self.pedestrians.blocks_turn(road.to, self.roads[next_road].heading)
+                        )
                     )
                     if not can_cross:
                         stop_line = road.length - STOP_LINE_M
@@ -235,16 +275,25 @@ class TrafficEngine:
                         self.total_travel_s += self.time + dt - vehicle.entered_at
                         self.total_stops += vehicle.stops
                     else:
-                        vehicle.road = next_road
-                        vehicle.pos -= road.length
+                        vehicle.pos = road.length
                         vehicle.next_road = None
-                        destination = self.roads[next_road]
-                        vehicle.v = min(vehicle.v, destination.vmax * (0.5 if destination.status == "slow" else 1.0))
-                        self.on_road[next_road].append(vehicle)
+                        self.transits[road.to] = _Transit(
+                            vehicle, road.to, road_id, next_road, round(self.time + dt, 9),
+                        )
 
         for queue in self.on_road.values():
             queue.sort(key=lambda vehicle: (-vehicle.pos, vehicle.id))
         self.time = round(self.time + dt, 9)
+        for intersection, transit in list(self.transits.items()):
+            if transit.progress(self.time) >= 1 - 1e-9:
+                vehicle, destination = transit.vehicle, self.roads[transit.to_road]
+                vehicle.road = transit.to_road
+                vehicle.pos = 0.0
+                vehicle.v = min(vehicle.v, destination.vmax * (0.5 if destination.status == "slow" else 1.0))
+                self.on_road[transit.to_road].append(vehicle)
+                self.on_road[transit.to_road].sort(key=lambda car: (-car.pos, car.id))
+                del self.transits[intersection]
+        self.pedestrians.finish_step(self.time)
         self._apply_events()
 
     def step(self, dt: float) -> None:
@@ -260,7 +309,7 @@ class TrafficEngine:
             cycle_start = self.time - self.time % self.cycle
             boundaries = [cycle_start + point for point in phase_times if cycle_start + point > self.time + 1e-9]
             boundaries += [point for point in self._event_boundaries if point > self.time + 1e-9]
-            delta = min(MAX_STEP_S, target - self.time, min(boundaries, default=target) - self.time)
+            delta = round(min(MAX_STEP_S, target - self.time, min(boundaries, default=target) - self.time), 9)
             self._advance(delta)
 
     @property
@@ -268,7 +317,8 @@ class TrafficEngine:
         return self.time >= self.duration - 1e-9
 
     def _vehicles(self) -> list[_Vehicle]:
-        return [vehicle for queue in self.on_road.values() for vehicle in queue]
+        return ([vehicle for queue in self.on_road.values() for vehicle in queue]
+                + [transit.vehicle for transit in self.transits.values()])
 
     def get_state(self) -> dict:
         vehicles = []
@@ -282,18 +332,31 @@ class TrafficEngine:
                     "x": round(road.x0 + (road.x1 - road.x0) * progress, 1),
                     "y": round(road.y0 + (road.y1 - road.y0) * progress, 1),
                 })
+        for transit in self.transits.values():
+            vehicle, road = transit.vehicle, self.roads[transit.from_road]
+            vehicles.append({
+                "id": vehicle.id, "road": transit.from_road, "pos_m": road.length,
+                "speed_kmh": round(vehicle.v * 3.6, 1), "x": road.x1, "y": road.y1,
+                "junction": {
+                    "intersection": transit.intersection, "from_road": transit.from_road,
+                    "to_road": transit.to_road, "progress": round(transit.progress(self.time), 4),
+                },
+            })
         roads = {
             road_id: {
                 "vehicles": len(queue), "stopped": sum(vehicle.stopped for vehicle in queue),
                 "status": self.roads[road_id].status,
+                "reserved": sum(transit.to_road == road_id for transit in self.transits.values()),
                 "avg_speed_kmh": round(sum(vehicle.v for vehicle in queue) / len(queue) * 3.6, 1) if queue else 0.0,
             }
             for road_id, queue in self.on_road.items()
         }
         all_vehicles = self._vehicles()
+        signals = {intersection: self.signal(intersection) for intersection in self.intersections}
         return {
             "time_s": round(self.time, 2),
-            "signals": {intersection: self.signal(intersection) for intersection in self.intersections},
+            "signals": signals,
+            **self.pedestrians.state(signals, self.time),
             "vehicles": vehicles,
             "roads": roads,
             "stats": {
@@ -302,6 +365,7 @@ class TrafficEngine:
                 "avg_speed_kmh": round(sum(vehicle.v for vehicle in all_vehicles) / len(all_vehicles) * 3.6, 1) if all_vehicles else 0.0,
                 "completed_trips": self.completed,
                 "waiting_to_enter": sum(len(queue) for queue in self._arrivals.values()),
+                **self.pedestrians.stats(),
             },
         }
 
@@ -316,4 +380,5 @@ class TrafficEngine:
             "vehicles_left_in_network": len(self._vehicles()),
             "waiting_to_enter": sum(len(queue) for queue in self._arrivals.values()),
             "arrived_vehicles": self.total_arrivals,
+            **self.pedestrians.summary(),
         }

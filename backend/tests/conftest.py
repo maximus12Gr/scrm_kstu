@@ -8,7 +8,7 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or (
     "sqlite:///" + (Path(_test_directory.name) / "test.db").as_posix()
 )
 os.environ.setdefault("SNAPSHOT_INTERVAL", "5")
-os.environ.setdefault("BROADCAST_INTERVAL", "0.2")
+os.environ.setdefault("BROADCAST_INTERVAL", "0.1")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

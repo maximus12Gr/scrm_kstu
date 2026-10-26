@@ -74,6 +74,18 @@ def validate_network(data: dict) -> None:
             if event.get("status") not in ("open", "slow", "closed"):
                 raise NetworkFileError(f"Сценарий {code}: недопустимое состояние дороги в событии")
 
+    # Reuse the model's validation so file loading and run creation accept the
+    # same pedestrian configuration, including named per-crosswalk rates.
+    from app.simulation.pedestrians import PedestrianModel
+
+    try:
+        PedestrianModel(
+            [node["id"] for node in data["nodes"] if node["type"] == "intersection"],
+            seed=0, config=data.get("pedestrian_defaults"),
+        )
+    except (TypeError, ValueError) as error:
+        raise NetworkFileError(f"Настройки пешеходов: {error}") from error
+
 
 def _number(value, label: str, *, positive=False, nonnegative=False) -> None:
     if (isinstance(value, bool) or not isinstance(value, (int, float))

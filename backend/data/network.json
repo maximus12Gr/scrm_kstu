@@ -1,6 +1,15 @@
 {
   "name": "Условная сеть 3x3",
   "version": 1,
+  "pedestrian_defaults": {
+    "enabled": true,
+    "initial_waiting": 2,
+    "arrival_rate_ped_h": 120,
+    "walking_speed_m_s": 1.4,
+    "crossing_length_m": 14,
+    "clearance_buffer_s": 2,
+    "arrival_rates_ped_h": {}
+  },
   "coordinates": "метры; x — на восток, y — на юг (как на экране)",
   "turn_probabilities": {
     "straight": 0.7,

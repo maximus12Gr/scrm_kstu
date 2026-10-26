@@ -3,9 +3,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import RunState, SimulationRun
+from app.models import Network, RunState, SimulationRun
 from app.network_loader import get_active_network
-from app.schemas import RunOut, RunStateOut, SpeedRequest, StartRequest
+from app.schemas import NetworkOut, RunOut, RunStateOut, SpeedRequest, StartRequest
 from app.simulation.manager import SimulationError, manager
 
 router = APIRouter(prefix="/api", tags=["Моделирование"])
@@ -70,6 +70,17 @@ def run(run_id: int, db: Session = Depends(get_db)):
     if not r:
         raise HTTPException(404, "Запуск не найден")
     return r
+
+
+@router.get("/runs/{run_id}/network", response_model=NetworkOut, summary="Версия сети сохранённого запуска")
+def run_network(run_id: int, db: Session = Depends(get_db)):
+    run = db.get(SimulationRun, run_id)
+    if not run:
+        raise HTTPException(404, "Запуск не найден")
+    network = db.get(Network, run.network_id)
+    if not network:
+        raise HTTPException(404, "Сеть запуска не найдена")
+    return network
 
 
 @router.get("/runs/{run_id}/states", response_model=list[RunStateOut], summary="Сохранённые снимки состояния")

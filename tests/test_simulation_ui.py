@@ -1,58 +1,26 @@
-"""The real web page controls a real API/model against an isolated disk database."""
-
-import os
-from pathlib import Path
-import socket
-import subprocess
-import sys
-import time
-from urllib.error import URLError
-from urllib.request import urlopen
-
-import pytest
-
-sync_api = pytest.importorskip("playwright.sync_api")
-ROOT = Path(__file__).resolve().parents[1]
+"""Browser controls, lamps and pedestrians use the same real server state."""
 
 
-@pytest.fixture()
-def live_page(tmp_path):
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    url = f"http://127.0.0.1:{port}"
-    env = {**os.environ, "DATABASE_URL": "sqlite:///" + (tmp_path / "browser.db").as_posix()}
-    with (tmp_path / "server.log").open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", "backend",
-             "--host", "127.0.0.1", "--port", str(port)],
-            cwd=ROOT, env=env, stdout=log, stderr=log,
-        )
-        try:
-            deadline = time.monotonic() + 25
-            while True:
-                try:
-                    with urlopen(url + "/api/health", timeout=1) as response:
-                        assert response.status == 200
-                    break
-                except (URLError, OSError):
-                    if process.poll() is not None or time.monotonic() > deadline:
-                        pytest.fail((tmp_path / "server.log").read_text(encoding="utf-8"))
-                    time.sleep(0.1)
-            with sync_api.sync_playwright() as p:
-                channel = os.environ.get("PLAYWRIGHT_CHROMIUM_CHANNEL")
-                browser = p.chromium.launch(**({"channel": channel} if channel else {}))
-                page = browser.new_page(viewport={"width": 1440, "height": 1000})
-                errors = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-                page.goto(url)
-                page.wait_for_function("!document.getElementById('sim-start').disabled")
-                yield page
-                assert not errors, errors
-                browser.close()
-        finally:
-            process.terminate()
-            process.wait(timeout=10)
+def set_speed(page, speed):
+    page.locator(f'[data-speed="{speed}"]').click()
+    page.wait_for_function(
+        "speed => document.querySelector(`[data-speed=\"${speed}\"]`).getAttribute('aria-pressed') === 'true' && !document.getElementById('sim-start').disabled",
+        arg=speed)
+
+
+def pause(page):
+    page.locator("#sim-pause").click()
+    page.wait_for_function("document.getElementById('simulation-status').textContent === 'Пауза' && !document.getElementById('sim-start').disabled")
+
+
+def resume(page):
+    page.locator("#sim-start").click()
+    page.wait_for_function("!document.getElementById('sim-pause').disabled")
+
+
+def transforms(page):
+    return page.locator("#network .car, #network .pedestrian").evaluate_all(
+        "els => els.map(e => [e.getAttribute('data-id'), e.getAttribute('transform')])")
 
 
 def test_controls_drive_model_and_save_run(live_page):
@@ -61,26 +29,23 @@ def test_controls_drive_model_and_save_run(live_page):
     assert page.locator("#network .car").count() == 0
     page.select_option("#scenario", "S2")
     page.fill("#seed", "77")
-    page.locator('[data-speed="10"]').click()
-    page.wait_for_function("document.querySelector('[data-speed=\"10\"]').getAttribute('aria-pressed') === 'true' && !document.getElementById('sim-start').disabled")
+    set_speed(page, 10)
     page.locator("#sim-start").click()
     page.wait_for_function("document.querySelectorAll('#network .car').length > 0")
-    page.locator(".junction").nth(4).click()
+    page.locator(".junction").nth(4).locator('circle').first.click()
     assert "Фиксированный" in page.locator("#details").inner_text()
-    assert page.locator(".signal-ns").count() == 9
-    page.locator("#sim-pause").click()
-    page.wait_for_function("document.getElementById('simulation-status').textContent === 'Пауза' && !document.getElementById('sim-start').disabled")
-    frozen_time = page.locator("#model-time").inner_text()
-    frozen_cars = page.locator("#network .car").evaluate_all("cars => cars.map(c => c.getAttribute('transform'))")
+    assert page.locator(".traffic-signal-lamp.light-active").count() == 36
+    pause(page)
+    frozen_time, frozen_positions = page.locator("#model-time").inner_text(), transforms(page)
     page.wait_for_timeout(800)
     assert page.locator("#model-time").inner_text() == frozen_time
-    assert page.locator("#network .car").evaluate_all("cars => cars.map(c => c.getAttribute('transform'))") == frozen_cars
+    assert transforms(page) == frozen_positions
     assert page.locator("#sim-start").inner_text() == "Продолжить"
-    page.locator("#sim-start").click()
-    page.wait_for_function("!document.getElementById('sim-pause').disabled")
+    resume(page)
     page.locator("#sim-reset").click()
     page.wait_for_function("document.getElementById('simulation-status').textContent === 'Готово к запуску' && !document.getElementById('sim-start').disabled")
     assert page.locator("#network .car").count() == 0
+    assert page.locator("#network .pedestrian").count() == 0
     page.locator('[data-page="analytics"]').click()
     page.wait_for_selector("#runs-list tr")
     assert "77" in page.locator("#runs-list").inner_text()
@@ -96,10 +61,68 @@ def test_controls_drive_model_and_save_run(live_page):
 
 def test_disconnect_blocks_controls_and_reconnects(live_page):
     page = live_page
-    page.route("**/api/simulation/state", lambda route: route.abort())
+    page.context.set_offline(True)
     page.wait_for_function("document.getElementById('source').textContent === 'Нет связи с сервером'")
     assert page.locator("#sim-start").is_disabled()
     assert page.locator("#sim-pause").is_disabled()
-    page.unroute("**/api/simulation/state")
+    page.context.set_offline(False)
     page.wait_for_function("!document.getElementById('sim-start').disabled")
     assert page.locator("#simulation-error").inner_text() == ""
+
+
+def test_pedestrians_wait_on_red_then_really_cross_and_freeze_on_pause(live_page):
+    page = live_page
+    page.locator("#sim-start").click()
+    waiting = '.pedestrian[data-crosswalk-id="I5-N"]'
+    page.wait_for_selector(waiting)
+    assert page.locator('.crosswalk[data-crosswalk-id="I5-N"]').get_attribute("data-signal") == "stop"
+    assert page.locator(waiting + '[data-status="waiting"]').count() == 2
+    red_positions = page.locator(waiting).evaluate_all("els => els.map(e => e.getAttribute('transform'))")
+    moving = '.pedestrian[data-crosswalk-id="I5-E"][data-status="crossing"]'
+    page.wait_for_selector(moving)
+    green_position = page.locator(moving).first.get_attribute("transform")
+    page.wait_for_timeout(900)
+    assert page.locator(waiting).evaluate_all("els => els.map(e => e.getAttribute('transform'))") == red_positions
+    assert page.locator(moving).first.get_attribute("transform") != green_position
+    assert page.locator(waiting + '[data-status="waiting"]').count() == 2
+    pause(page)
+    set_speed(page, 5)
+    resume(page)
+    page.wait_for_selector(waiting + '[data-status="crossing"]')
+    assert page.locator('.crosswalk[data-crosswalk-id="I5-N"]').get_attribute("data-signal") == "walk"
+    pause(page)
+    message = page.request.get("/api/simulation/state").json()
+    assert any(person["crosswalk_id"] == "I5-N" and person["status"] == "crossing"
+               for person in message["state"]["pedestrians"])
+    frozen_positions = transforms(page)
+    page.wait_for_timeout(700)
+    assert transforms(page) == frozen_positions
+
+
+def assert_lamps_match_backend(page):
+    message = page.request.get("/api/simulation/state").json()
+    signal = message["state"]["signals"]["I5"]
+    active = page.locator('.traffic-signal-lamp.light-active[data-intersection="I5"]').evaluate_all(
+        "els => els.map(e => [e.getAttribute('data-direction'), e.getAttribute('data-color')])")
+    assert sorted(active) == sorted([["NS", signal["ns"]]] * 2 + [["EW", signal["ew"]]] * 2)
+    return signal
+
+
+def test_actual_green_yellow_all_red_and_cross_direction_lamps(live_page):
+    page = live_page
+    set_speed(page, 5)
+    page.locator("#sim-start").click()
+    page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="NS"]')
+    page.wait_for_selector('.traffic-signal-lamp.light-active.yellow[data-direction="NS"]')
+    pause(page)
+    assert assert_lamps_match_backend(page)["ns"] == "yellow"
+    set_speed(page, 1)
+    resume(page)
+    page.wait_for_function("Array.from(document.querySelectorAll('.traffic-signal-lamp.light-active')).every(e => e.dataset.color === 'red')")
+    pause(page)
+    signal = assert_lamps_match_backend(page)
+    assert signal["ns"] == signal["ew"] == "red"
+    resume(page)
+    page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="EW"]')
+    pause(page)
+    assert assert_lamps_match_backend(page)["ew"] == "green"
