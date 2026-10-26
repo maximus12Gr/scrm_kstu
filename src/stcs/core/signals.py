@@ -2,7 +2,7 @@
 
 
 DEFAULT_SIGNAL_PLAN = {
-    "green_seconds": 30,
+    "green_seconds": 41,
     "yellow_seconds": 3,
     "all_red_seconds": 1,
 }
@@ -11,7 +11,7 @@ DEFAULT_SIGNAL_PLAN = {
 def get_signal(
     intersection_id,
     time_seconds,
-    green_seconds=30,
+    green_seconds=41,
     yellow_seconds=3,
     all_red_seconds=1,
 ):

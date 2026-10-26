@@ -22,6 +22,18 @@ if not defined PY (
   goto :fail
 )
 
+docker info >nul 2>&1
+if errorlevel 1 (
+  echo Docker Desktop is not running. Start Docker Desktop and run start.bat again.
+  goto :fail
+)
+echo Starting PostgreSQL...
+docker compose up -d --wait db
+if errorlevel 1 (
+  echo Could not start PostgreSQL. Check Docker Desktop and port 5432.
+  goto :fail
+)
+
 set RUN=%PY%
 if not exist ".venv\Scripts\python.exe" %PY% -m venv .venv >/dev/null 2>&1
 if exist ".venv\Scripts\python.exe" set RUN=".venv\Scripts\python.exe"
@@ -33,8 +45,7 @@ if errorlevel 1 (
   goto :fail
 )
 
-rem SQLite database in backend\stc.db, PostgreSQL is not needed
-set DATABASE_URL=sqlite:///./stc.db
+set "DATABASE_URL=postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
 
 echo.
 echo Server: http://127.0.0.1:%PORT%/   (stop: Ctrl+C)

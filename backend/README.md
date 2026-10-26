@@ -17,13 +17,13 @@
 | Текущее состояние сети передаётся в интерфейс (WebSocket, 2 раза в секунду) | `/ws/state` |
 | Состояние сохраняется в БД (снимок каждые 10 с модельного времени) | таблица `run_states` |
 | Повторный запуск с тем же `seed` даёт тот же результат | `tests/test_engine.py` |
-| Карта показывает движение с сервера, есть кнопки «Старт», «Пауза», «Сброс», ×1 / ×5 / ×10 | `web/js/server.js` |
+| Карта показывает движение с сервера, есть кнопки «Пуск», «Пауза», «Сброс», ×1 / ×5 / ×10 | `web/js/server.js` |
 
 Вход по логину и паролю и проверка прав по ролям — на этапе 40 %.
 
 ## Запуск
 
-Нужен Python 3.11+. База данных — PostgreSQL 14+ или, для быстрой проверки, SQLite (ничего ставить не нужно).
+Нужен Python 3.11+ и Docker Desktop с PostgreSQL 14+ для штатного запуска. Схема сети и история запусков сохраняются в PostgreSQL.
 
 ```bash
 cd backend
@@ -33,10 +33,13 @@ pip install -r requirements.txt
 cp .env.example .env          # Windows: copy .env.example .env
 ```
 
-В `.env` выберите базу:
+Запустите PostgreSQL из папки `backend`:
 
-- PostgreSQL: `docker compose up -d` (или своя установка: БД `stc`, пользователь `stc`/`stc`), строку `DATABASE_URL` не менять;
-- SQLite: `DATABASE_URL=sqlite:///./stc.db`.
+```bash
+docker compose up -d --wait db
+```
+
+Для Compose задайте `DATABASE_URL=postgresql+psycopg://stc:stc@127.0.0.1:5433/stc` в `.env`. Для собственной установки укажите её адрес.
 
 ```bash
 uvicorn app.main:app --port 8765
@@ -47,11 +50,10 @@ uvicorn app.main:app --port 8765
 - Таблицы создаются и сеть из `config/` загружается автоматически при старте.
 - Начальные пользователи: `admin`, `dispatcher`, `analyst` (пароли в `.env`).
 
-Тесты (нужна база `stc_test`, docker compose создаёт её сам; для SQLite —
-`TEST_DATABASE_URL=sqlite:///./test.db pytest -q`):
+Тесты используют отдельную базу `stc_test`, которую создаёт Compose. Запускайте из `backend`:
 
 ```bash
-pytest -q
+python -m pytest -q tests ../tests
 ```
 
 ## API
@@ -132,3 +134,4 @@ backend/
     simulation/          — интерфейс движка, адаптер модели Баямана, менеджер моделирования
   tests/                 — автоматические тесты
 ```
+

@@ -1,1 +1,5 @@
-# Назначение: метаданные проекта и конфигурация инструментов Python.
+# Project test configuration. Run from the repository root with
+# `py -m pytest tests`.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

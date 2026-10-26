@@ -1,6 +1,6 @@
 {
   "fixed_signal_plan": {
-    "green_seconds": 30,
+    "green_seconds": 41,
     "yellow_seconds": 3,
     "all_red_seconds": 1
   },
