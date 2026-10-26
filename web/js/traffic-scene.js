@@ -8,6 +8,8 @@
   const NS = 'http://www.w3.org/2000/svg';
   const SIDES = ['N', 'E', 'S', 'W'];
   const SIDE_NAMES = {N: 'северный', E: 'восточный', S: 'южный', W: 'западный'};
+  const AXIS_NAMES = {NS: 'Север–Юг', EW: 'Восток–Запад'};
+  const AXIS_LABELS = {NS: 'С–Ю', EW: 'В–З'};
   const LIGHT_NAMES = {red: 'красный', yellow: 'жёлтый', green: 'зелёный'};
   const COLORS = {red: '#ff554f', yellow: '#ffd04a', green: '#3ee49a'};
   const DARK = {red: '#672e32', yellow: '#60512b', green: '#214c42'};
@@ -58,23 +60,6 @@
         y: node.y + (horizontal ? sign * crossingOffset : 0)};
     }
 
-    function buildPedestrianLight(x, y) {
-      const group = element('g', {class: 'pedestrian-signal', transform: `translate(${x} ${y})`});
-      group.append(element('rect', {x: -7, y: -16, width: 14, height: 31, rx: 4,
-        fill: '#172b36', stroke: '#d0dadd', 'stroke-width': 1}));
-      const red = element('circle', {cx: 0, cy: -8, r: 5, fill: COLORS.red, class: 'pedestrian-red'});
-      const green = element('circle', {cx: 0, cy: 7, r: 5, fill: DARK.green, class: 'pedestrian-green'});
-      // Значки человека позволяют различать состояния без опоры только на цвет.
-      const stand = element('g', {fill: '#172b36', stroke: '#172b36', 'stroke-linecap': 'round', 'stroke-width': 1.2});
-      stand.append(element('circle', {cx: 0, cy: -10.5, r: 1.2}),
-        element('path', {d: 'M0 -8.5V-5.5M-1.7 -7.5H1.7M0 -5.5L-1.4 -3.7M0 -5.5L1.4 -3.7', fill: 'none'}));
-      const walk = element('g', {fill: '#172b36', stroke: '#172b36', 'stroke-linecap': 'round', 'stroke-width': 1.2});
-      walk.append(element('circle', {cx: 0.8, cy: 4, r: 1.2}),
-        element('path', {d: 'M0.5 6L-0.4 8.3L-2.2 10.7M-0.4 8.3L2 10.2M0.5 6L2.5 7.7M0.5 6L-2 6.8', fill: 'none'}));
-      group.append(red, green, stand, walk);
-      return {group, red, green};
-    }
-
     function ensureCrosswalk(id, intersection, side) {
       if (crosswalks.has(id)) return crosswalks.get(id);
       const geometry = crosswalkGeometry(intersection, side);
@@ -90,51 +75,50 @@
           y: horizontal ? -7 : position, width: horizontal ? 4 : 14, height: horizontal ? 14 : 4,
           rx: 0.7, fill: '#fff8e7'}));
       }
-      // Светофоры находятся на тротуарах у обоих концов перехода.
-      const outward = side === 'N' || side === 'W' ? -30 : 30;
-      const first = buildPedestrianLight(horizontal ? -roadHalf - 14 : outward, horizontal ? outward : -roadHalf - 14);
-      const second = buildPedestrianLight(horizontal ? roadHalf + 14 : outward, horizontal ? outward : roadHalf + 14);
-      group.append(first.group, second.group);
       layers.crosswalks.append(group);
-      const entry = {...geometry, group, lights: [first, second]};
+      const entry = {...geometry, group};
       crosswalks.set(id, entry);
       return entry;
     }
 
-    function buildTrafficLight(node, side) {
-      const axis = side === 'N' || side === 'S' ? 'NS' : 'EW';
-      // На правом углу каждого подхода; корпус не закрывает разметку перехода.
+    function buildTrafficLight(node, axis) {
+      // По одному светофору на направление, за пределами дороги и переходов.
       const corner = roadHalf + 35, offset = crossingOffset + 36;
-      const positions = {N: [corner, -offset], E: [offset, corner], S: [-corner, offset], W: [-offset, -corner]};
-      const [dx, dy] = positions[side];
+      const [dx, dy] = axis === 'NS' ? [corner, -offset] : [-offset, corner];
       const group = element('g', {class: 'traffic-signal', 'data-intersection': node.id,
-        'data-direction': axis, 'data-side': side, transform: `translate(${node.x + dx} ${node.y + dy})`,
-        role: 'img', 'aria-label': `${node.id}, ${SIDE_NAMES[side]} подход: красный`});
+        'data-direction': axis, transform: `translate(${node.x + dx} ${node.y + dy})`,
+        role: 'img', 'aria-label': `${node.id}, ${AXIS_NAMES[axis]}: красный`});
       group.append(element('rect', {x: -9, y: -25, width: 18, height: 50, rx: 6,
         fill: '#152933', stroke: '#becbd1', 'stroke-width': 1.5}));
       const lamps = {};
       ['red', 'yellow', 'green'].forEach((color, index) => {
         const lamp = element('circle', {cx: 0, cy: -16 + index * 16, r: 5.7, fill: DARK[color],
           stroke: '#0d1c26', 'stroke-width': 1, class: `traffic-signal-lamp ${color}`,
-          'data-color': color, 'data-direction': axis, 'data-intersection': node.id, 'data-side': side});
+          'data-color': color, 'data-direction': axis, 'data-intersection': node.id});
         lamps[color] = lamp; group.append(lamp);
       });
+      const labelX = axis === 'NS' ? 37 : -37;
+      group.append(element('rect', {x: labelX - 20, y: -9, width: 40, height: 18, rx: 4,
+        fill: '#f8fbf9', stroke: '#c4d4d4', 'stroke-width': 0.8}),
+      element('text', {x: labelX, y: 4, 'text-anchor': 'middle', fill: '#20434b',
+        'font-size': 12, 'font-weight': 700, class: 'traffic-signal-axis'}, AXIS_LABELS[axis]));
       const title = element('title', {}, 'Красный — остановка');
       group.append(title); layers.signals.append(group);
-      return {group, lamps, title, axis, side, intersection: node.id};
+      return {group, lamps, title, axis, intersection: node.id};
     }
 
     function makePerson(id) {
       const hash = [...String(id)].reduce((sum, char) => sum + char.charCodeAt(0), 0);
       const group = element('g', {class: 'pedestrian', 'data-id': id, role: 'img'});
-      const shadow = element('ellipse', {cx: 1, cy: 4, rx: 5.2, ry: 7.1, fill: '#142e3a', opacity: 0.18});
+      const shadow = element('ellipse', {cx: 1, cy: 8, rx: 5.2, ry: 2.1, fill: '#142e3a', opacity: 0.18});
       const legs = element('path', {d: 'M-1.5 3L-2.5 8M1.5 3L2.5 8', fill: 'none',
         stroke: '#253950', 'stroke-width': 2.4, 'stroke-linecap': 'round', class: 'pedestrian-legs'});
       const arms = element('path', {d: 'M-2.7 -1L-4.7 3M2.7 -1L4.7 3', fill: 'none',
         stroke: '#e3b08b', 'stroke-width': 2, 'stroke-linecap': 'round', class: 'pedestrian-arms'});
       const coat = element('rect', {x: -3.5, y: -3, width: 7, height: 7, rx: 2.6,
-        fill: COATS[hash % COATS.length], stroke: '#f4f6f3', 'stroke-width': 0.6});
-      const head = element('circle', {cx: 0, cy: -6, r: 3.3, fill: '#e6b991', stroke: '#8b654e', 'stroke-width': 0.6});
+        fill: COATS[hash % COATS.length], stroke: '#f4f6f3', 'stroke-width': 0.6, class: 'pedestrian-body'});
+      const head = element('circle', {cx: 0, cy: -6, r: 3.3, fill: '#e6b991', stroke: '#8b654e',
+        'stroke-width': 0.6, class: 'pedestrian-head'});
       const title = element('title');
       group.append(shadow, legs, arms, coat, head, title);
       layers.pedestrians.append(group);
@@ -154,7 +138,7 @@
           lamp.setAttribute('data-active', String(active));
           lamp.style.setProperty('--lamp-color', COLORS[name]);
         }
-        const label = `${lights.intersection}, ${SIDE_NAMES[lights.side]} подход: ${LIGHT_NAMES[color]}`;
+        const label = `${lights.intersection}, ${AXIS_NAMES[lights.axis]}: ${LIGHT_NAMES[color]}`;
         lights.group.setAttribute('data-signal', color);
         lights.group.setAttribute('aria-label', label);
         lights.title.textContent = label + (Number.isFinite(node.remaining_s) ? `; до смены фазы ${Math.ceil(node.remaining_s)} с` : '');
@@ -169,16 +153,9 @@
       }
       for (const [id, crossing] of crosswalks) {
         const state = crossingStates.get(id), signal = state?.signal || 'stop';
-        const walking = signal === 'walk';
         crossing.group.setAttribute('data-signal', signal);
         crossing.group.setAttribute('data-waiting', state?.waiting ?? 0);
         crossing.group.setAttribute('data-crossing', state?.crossing ?? 0);
-        for (const light of crossing.lights) {
-          light.red.setAttribute('fill', walking ? DARK.red : COLORS.red);
-          light.green.setAttribute('fill', walking ? COLORS.green : DARK.green);
-          light.red.classList.toggle('light-active', !walking);
-          light.green.classList.toggle('light-active', walking);
-        }
       }
 
       const seen = new Set(), waitingGroups = new Map();
@@ -204,10 +181,9 @@
         }
         const x = crossing.x + (crossing.horizontal ? across : along);
         const y = crossing.y + (crossing.horizontal ? along : across);
-        const rotation = crossing.horizontal ? (direction === 1 ? 90 : -90) : (direction === 1 ? 180 : 0);
         let person = people.get(id);
         if (!person) { person = makePerson(id); people.set(id, person); }
-        person.group.setAttribute('transform', `translate(${x} ${y}) rotate(${rotation}) scale(.55)`);
+        person.group.setAttribute('transform', `translate(${x} ${y}) scale(.65)`);
         person.group.setAttribute('data-status', crossingNow ? 'crossing' : 'waiting');
         person.group.setAttribute('data-crosswalk-id', pedestrian.crosswalk_id);
         person.group.setAttribute('data-progress', progress);
@@ -227,7 +203,7 @@
 
     for (const node of intersections) {
       for (const side of SIDES) ensureCrosswalk(`${node.id}-${side}`, node.id, side);
-      for (const side of SIDES) trafficLights.set(`${node.id}-${side}`, buildTrafficLight(node, side));
+      for (const axis of ['NS', 'EW']) trafficLights.set(`${node.id}-${axis}`, buildTrafficLight(node, axis));
     }
     svg.append(layers.crosswalks, layers.pedestrians, layers.signals);
     update({intersections});

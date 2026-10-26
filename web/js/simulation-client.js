@@ -62,7 +62,7 @@
         recommended: {nsGreen: network.signal_defaults.green_s, ewGreen: network.signal_defaults.green_s}})),
       roads: network.roads.map(r => {
         const road = live?.roads[r.code], speeds = vehicleSpeeds.get(r.code) || [];
-        return {id: r.code, from: r.from_node, to: r.to_node, capacity: r.capacity_veh,
+        return {id: r.code, from: r.from_node, to: r.to_node, capacity: r.capacity_veh, length_m: r.length_m,
           queue: road?.stopped ?? 0, count: road?.vehicles ?? 0, status: road?.status || r.status,
           speed: road?.avg_speed_kmh ?? (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null)};
       }),
