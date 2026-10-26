@@ -247,6 +247,7 @@
     const data = {
       id: node.id, level: info.level, worst: info.worst, speed: info.avgSpeed, phase: node.phase, mode: node.mode, rec: node.recommended,
       remaining: Math.ceil(node.remaining_s), crossings: (state.crosswalks || []).filter(c => c.intersection === node.id),
+      metrics: node.metrics,
       rows: info.approaches.map(a => [a.dir, a.road.from, a.road.status, a.road.queue, a.road.capacity, a.level, a.cars]),
       hist: history.get(node.id) || []
     };
@@ -283,6 +284,13 @@
     const rec = node.recommended;
     fact('Рекомендуемый зелёный', rec && Number.isFinite(rec.nsGreen) && Number.isFinite(rec.ewGreen)
       ? `Север–Юг ${rec.nsGreen} с · Восток–Запад ${rec.ewGreen} с` : 'нет данных');
+    for (const [axis, label] of [['NS', 'Север–Юг'], ['EW', 'Восток–Запад']]) {
+      const metric = node.metrics?.[axis];
+      if (metric) {
+        fact(`Ожидают · ${label}`, `${metric.queue} авто · среднее ожидание ${metric.avg_wait_s} с`);
+        fact(`Скорость · ${label}`, `${metric.avg_speed_kmh} км/ч · заполненность дальше ${Math.round(metric.downstream_occupancy * 100)} %`);
+      }
+    }
 
     const table = h('table', 'approaches');
     table.append(h('caption', '', 'Подходы к перекрёстку'));

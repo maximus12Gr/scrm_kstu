@@ -110,7 +110,7 @@ def assert_lamps_match_backend(page):
 
 def test_actual_green_yellow_all_red_and_cross_direction_lamps(live_page):
     page = live_page
-    set_speed(page, 5)
+    set_speed(page, 1)
     page.locator("#sim-start").click()
     page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="NS"]')
     page.wait_for_selector('.traffic-signal-lamp.light-active.yellow[data-direction="NS"]')
@@ -126,3 +126,45 @@ def test_actual_green_yellow_all_red_and_cross_direction_lamps(live_page):
     page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="EW"]')
     pause(page)
     assert assert_lamps_match_backend(page)["ew"] == "green"
+
+
+def test_adaptive_mode_admin_settings_and_analyst_read_only_access(live_page):
+    page = live_page
+    page.locator('[data-page="settings"]').click()
+    assert not page.locator("#admin-signal-settings").is_hidden()
+    page.fill("#min-green", "20")
+    page.fill("#max-green", "45")
+    page.locator("#signal-settings-form button").click()
+    page.wait_for_function("document.getElementById('signal-settings-message').textContent.includes('20–45')")
+    page.locator('[data-page="map"]').click()
+    page.select_option("#mode", "adaptive")
+    page.locator("#sim-start").click()
+    page.wait_for_function("document.querySelector('#network .traffic-signal-lamp.light-active.green') !== null")
+    message = page.request.get("/api/simulation/state").json()
+    assert message["run"]["mode"] == "adaptive"
+    assert message["state"]["signals"]["I5"]["mode"] == "adaptive"
+    assert 20 <= message["state"]["signals"]["I5"]["green_s"] <= 45
+    page.locator("#sim-reset").click()
+    page.wait_for_function("document.getElementById('simulation-status').textContent === 'Готово к запуску'")
+
+    page.locator("#logout").click()
+    page.locator("#login-username").fill("analyst")
+    page.locator("#login-password").fill("analyst123")
+    page.locator("#login-form button[type=submit]").click()
+    page.wait_for_function("document.getElementById('current-user').textContent.includes('Аналитик')")
+    assert page.locator("#sim-start").is_disabled()
+    assert page.locator("#admin-signal-settings").is_hidden()
+    assert page.request.post("/api/simulation/reset").status == 403
+    assert page.request.put("/api/settings/signals", data={"min_green_s": 10, "max_green_s": 20}).status == 403
+
+
+def test_logged_out_page_stops_polling_protected_endpoints(live_page):
+    page = live_page
+    protected_requests = []
+    page.on("request", lambda request: protected_requests.append(request.url)
+            if request.url.endswith("/api/network") or request.url.endswith("/api/scenarios") else None)
+    page.locator("#logout").click()
+    page.wait_for_function("document.body.classList.contains('auth-required')")
+    page.wait_for_timeout(2500)
+    assert protected_requests == []
+    assert page.locator("#login").is_visible()

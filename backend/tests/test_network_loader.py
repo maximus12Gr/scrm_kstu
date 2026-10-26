@@ -6,7 +6,7 @@ from app.config import settings
 from app.network_loader import NetworkFileError, validate_network
 
 
-@pytest.mark.parametrize("case", ["capacity", "rate", "turn", "signal", "event", "pedestrian_speed", "pedestrian_rate", "pedestrian_crosswalk"])
+@pytest.mark.parametrize("case", ["capacity", "rate", "turn", "signal", "green_bounds", "event", "pedestrian_speed", "pedestrian_rate", "pedestrian_crosswalk"])
 def test_rejects_unsafe_model_configuration(case):
     network = json.loads(settings.network_file.read_text(encoding="utf-8"))
     if case == "capacity":
@@ -17,6 +17,9 @@ def test_rejects_unsafe_model_configuration(case):
         network["turn_probabilities"] = {"straight": 1.1, "right": -0.1, "left": 0}
     elif case == "signal":
         network["signal_defaults"]["yellow_s"] = 0
+    elif case == "green_bounds":
+        network["signal_defaults"]["min_green_s"] = 61
+        network["signal_defaults"]["max_green_s"] = 60
     elif case == "event":
         network["scenarios"]["S3"]["events"][0]["duration_s"] = -10
     elif case == "pedestrian_speed":

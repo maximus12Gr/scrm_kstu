@@ -1,7 +1,12 @@
 import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from sqlalchemy import select
 
+from app.auth import SESSION_COOKIE
+from app.db import SessionLocal
+from app.models import User
+from app.security import verify_session_token
 from app.simulation.manager import manager
 
 router = APIRouter(tags=["WebSocket"])
@@ -12,6 +17,15 @@ async def state_stream(ws: WebSocket):
     """Поток состояния сети. Сразу после подключения приходит текущее состояние,
     затем — обновления каждые 0,1 с и при смене сигнальных фаз.
     При повторном подключении сразу отправляется актуальный снимок."""
+    username = verify_session_token(ws.cookies.get(SESSION_COOKIE, ""))
+    if username is None:
+        await ws.close(code=4401)
+        return
+    with SessionLocal() as db:
+        user = db.scalar(select(User.id).where(User.username == username, User.is_active.is_(True)))
+    if user is None:
+        await ws.close(code=4401)
+        return
     await ws.accept()
     queue = manager.subscribe()
 

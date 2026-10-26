@@ -5,9 +5,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from bisect import bisect_right
 from dataclasses import dataclass
-from itertools import accumulate
 
 from sqlalchemy import select
 
@@ -16,11 +14,12 @@ from app.db import SessionLocal
 from app.models import RunState, RunStatus, SimulationRun, utcnow
 from app.simulation import create_engine
 from app.simulation.engine import SimulationEngine
+from app.simulation.traffic_engine import TrafficEngine
 
 log = logging.getLogger(__name__)
 
 ALLOWED_SPEEDS = (1, 5, 10)
-ALLOWED_MODES = ("fixed",)  # adaptive и coordinated появятся на следующих этапах
+ALLOWED_MODES = ("fixed", "adaptive")
 # Сколько модельных секунд максимум догоняем за один такт (защита от «зависания»)
 MAX_CATCHUP_S = 5.0
 
@@ -51,9 +50,7 @@ class SimulationManager:
         self._subscribers: set[asyncio.Queue] = set()
         self._lock = asyncio.Lock()
         self._last_snapshot_t = -1e9
-        self._signal_boundaries: tuple[float, ...] = ()
-        self._signal_cycle = 90.0
-        self._last_signal_phase = (0, 0)
+        self._last_signal_phase: tuple[tuple[str, str, str], ...] = ()
 
     async def startup(self) -> None:
         """Reset transient state and close runs interrupted by a previous process."""
@@ -92,12 +89,7 @@ class SimulationManager:
             self.run = RunInfo(run_id, scenario, mode, seed, duration, network_id=network_id)
             self.speed = speed
             self.status = "running"
-            plan = network["signal_defaults"]
-            durations = [float(plan[name]) for name in ("green_s", "yellow_s", "all_red_s")] * 2
-            boundaries = tuple(accumulate(durations))
-            self._signal_cycle = boundaries[-1]
-            self._signal_boundaries = boundaries[:-1]
-            self._last_signal_phase = self._signal_phase_at(0.0)
+            self._last_signal_phase = engine.signal_signature()
             self._last_snapshot_t = -1e9
             await self._save_snapshot()
             self._task = asyncio.create_task(self._loop(), name=f"simulation-run-{run_id}")
@@ -133,6 +125,12 @@ class SimulationManager:
                 await asyncio.to_thread(self._db_update_run, None)
         await self._broadcast()
         return self.status_dict()
+
+    async def set_green_bounds(self, minimum: float, maximum: float) -> None:
+        async with self._lock:
+            if isinstance(self.engine, TrafficEngine):
+                self.engine.set_green_bounds(minimum, maximum)
+                await self._broadcast()
 
     async def reset(self) -> dict:
         """Останавливает текущий запуск (результаты сохраняются) и возвращает систему в исходное состояние."""
@@ -190,11 +188,6 @@ class SimulationManager:
                     q.get_nowait()
             q.put_nowait(msg)
 
-    def _signal_phase_at(self, time_s: float) -> tuple[int, int]:
-        cycle = int((time_s + 1e-8) // self._signal_cycle)
-        elapsed = max(0.0, time_s - cycle * self._signal_cycle)
-        return cycle, bisect_right(self._signal_boundaries, elapsed + 1e-8)
-
     # ---------- основной цикл ----------
     async def _loop(self) -> None:
         dt = settings.sim_dt
@@ -218,7 +211,7 @@ class SimulationManager:
                     while backlog >= dt and not self.engine.finished:
                         self.engine.step(dt)
                         backlog -= dt
-                        phase = self._signal_phase_at(self.engine.time)
+                        phase = self.engine.signal_signature()
                         if phase != self._last_signal_phase:
                             self._last_signal_phase = phase
                             # At x10 the one-second all-red phase lasts only

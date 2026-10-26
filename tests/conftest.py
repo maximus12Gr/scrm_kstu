@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import time
+from http.client import HTTPException
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -52,7 +53,7 @@ def live_page(tmp_path, live_network):
                     with urlopen(url + "/api/health", timeout=1) as response:
                         assert response.status == 200
                     break
-                except (URLError, OSError):
+                except (URLError, OSError, HTTPException):
                     if process.poll() is not None or time.monotonic() > deadline:
                         pytest.fail((tmp_path / "server.log").read_text(encoding="utf-8"))
                     time.sleep(0.1)
@@ -64,6 +65,9 @@ def live_page(tmp_path, live_network):
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(url)
+                page.locator("#login-username").fill("admin")
+                page.locator("#login-password").fill("admin123")
+                page.locator("#login-form button[type=submit]").click()
                 page.wait_for_function("!document.getElementById('sim-start').disabled")
                 yield page
                 assert not errors, errors

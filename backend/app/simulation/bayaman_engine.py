@@ -93,6 +93,12 @@ class BayamanEngine:
             },
         }
 
+    def signal_signature(self) -> tuple[tuple[str, str, str], ...]:
+        return tuple(
+            (intersection, str(signal.get("phase", "")), "")
+            for intersection, signal in self.get_state()["signals"].items()
+        )
+
     def summary(self) -> dict:
         history = self.sim.history
         return {

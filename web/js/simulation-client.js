@@ -5,6 +5,7 @@
   const STATUS = {idle: 'Готово к запуску', running: 'Моделирование идёт', paused: 'Пауза',
     completed: 'Завершён', stopped: 'Остановлен'};
   let network, scenarios = [], latest, connected = false, busy = false, polling = false;
+  let currentUser = null;
   let selectedSpeed = 1, previousRun, previousStatus, revision = 0;
   let socket = null, lastStreamAt = 0, retryTimer = null;
   const events = [];
@@ -19,24 +20,64 @@
     if (!response.ok) {
       let detail;
       try { detail = (await response.json()).detail; } catch (_) { /* Показываем код ответа. */ }
-      throw Error(typeof detail === 'string' ? detail : `Сервер вернул ошибку ${response.status}.`);
+      const error = Error(typeof detail === 'string' ? detail : `Сервер вернул ошибку ${response.status}.`);
+      error.status = response.status;
+      throw error;
     }
     return response.json();
   }
 
+  function setUser(user) {
+    currentUser = user;
+    document.body.classList.toggle('auth-required', !user);
+    $('login').hidden = Boolean(user);
+    $('user-session').hidden = !user;
+    if (user) {
+      const names = {admin: 'Администратор', dispatcher: 'Диспетчер', analyst: 'Аналитик'};
+      $('current-user').textContent = `${user.username} · ${names[user.role] || user.role}`;
+      $('admin-signal-settings').hidden = user.role !== 'admin';
+      connected = false;
+      network = undefined;
+      poll();
+      if (user.role === 'admin') loadSignalSettings();
+    } else {
+      connected = false;
+      network = undefined;
+      latest = undefined;
+      if (socket) { socket.close(); socket = null; }
+      controls();
+    }
+  }
+
   function controls() {
     const status = latest?.status || 'idle', locked = !connected || busy;
-    $('sim-start').disabled = locked || status === 'running';
+    const canControl = ['admin', 'dispatcher'].includes(currentUser?.role);
+    const commandLocked = locked || !canControl;
+    $('sim-start').disabled = commandLocked || status === 'running';
     $('sim-start').textContent = status === 'paused' ? 'Продолжить' : 'Пуск';
-    $('sim-pause').disabled = locked || status !== 'running';
-    $('sim-reset').disabled = locked || status === 'idle';
-    for (const id of ['scenario', 'seed']) $(id).disabled = locked || ['running', 'paused'].includes(status);
+    $('sim-pause').disabled = commandLocked || status !== 'running';
+    $('sim-reset').disabled = commandLocked || status === 'idle';
+    for (const id of ['scenario', 'seed', 'mode']) $(id).disabled = commandLocked || ['running', 'paused'].includes(status);
     document.querySelectorAll('[data-speed]').forEach(button => {
-      button.disabled = locked;
+      button.disabled = commandLocked;
       button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === selectedSpeed));
     });
-    $('refresh-runs').disabled = locked;
+    $('refresh-runs').disabled = locked || !currentUser;
     $('simulation-status').textContent = connected ? STATUS[status] : 'Нет связи с сервером';
+    $('mode-description').textContent = $('mode').value === 'adaptive'
+      ? 'Адаптивный режим · зелёный 15–60 с по спросу и заполненности'
+      : 'Фиксированный режим · цикл по расписанию';
+  }
+
+  async function loadSignalSettings() {
+    try {
+      const bounds = await request('/api/settings/signals');
+      $('min-green').value = bounds.min_green_s;
+      $('max-green').value = bounds.max_green_s;
+      $('signal-settings-message').textContent = 'Настройки сохранены на сервере.';
+    } catch (error) {
+      $('signal-settings-message').textContent = `Не удалось загрузить настройки: ${error.message}`;
+    }
   }
 
   function mapSnapshot(message) {
@@ -56,10 +97,12 @@
       time_s: live?.time_s ?? 0,
       intersections: nodes.map(n => ({id: n.code, x: 240 + (n.x - minX) / (maxX - minX || 1) * 960,
         y: 160 + (n.y - minY) / (maxY - minY || 1) * 880, boundary: n.type !== 'intersection',
-        mode: 'fixed', phase: signalPhase(live?.signals[n.code]),
+        mode: live?.signals[n.code]?.mode || 'fixed', phase: signalPhase(live?.signals[n.code]),
         ns: live?.signals[n.code]?.ns || 'red', ew: live?.signals[n.code]?.ew || 'red',
         remaining_s: live?.signals[n.code]?.remaining_s,
-        recommended: {nsGreen: network.signal_defaults.green_s, ewGreen: network.signal_defaults.green_s}})),
+        recommended: {nsGreen: live?.signals[n.code]?.ns_green_s ?? network.signal_defaults.green_s,
+          ewGreen: live?.signals[n.code]?.ew_green_s ?? network.signal_defaults.green_s},
+        metrics: live?.intersections?.[n.code]})),
       roads: network.roads.map(r => {
         const road = live?.roads[r.code], speeds = vehicleSpeeds.get(r.code) || [];
         return {id: r.code, from: r.from_node, to: r.to_node, capacity: r.capacity_veh,
@@ -99,12 +142,13 @@
     $('live-ped-crossing').textContent = stats.pedestrians_crossing ?? (message.state?.pedestrians || []).filter(p => p.status === 'crossing').length;
     if (message.run && (changedRun || ['running', 'paused'].includes(message.status))) {
       $('scenario').value = message.run.scenario; $('seed').value = message.run.seed;
+      $('mode').value = message.run.mode;
     }
     controls();
   }
 
   async function poll() {
-    if (polling || busy) return;
+    if (polling || busy || !currentUser) return;
     polling = true;
     const requestedRevision = revision;
     const requestedAt = performance.now();
@@ -120,6 +164,11 @@
       $('simulation-error').textContent = '';
     } catch (error) {
       if (requestedRevision !== revision) return;
+      if (error.status === 401) {
+        setUser(null);
+        $('login-error').textContent = 'Сеанс завершён. Войдите снова.';
+        return;
+      }
       connected = false;
       network = undefined;
       $('source').textContent = 'Нет связи с сервером';
@@ -200,7 +249,7 @@
               : 'Запуск ещё не завершён.';
             $('run-details').textContent = `Запуск №${saved.id} · ${scenario}\nSeed: ${saved.seed} · версия сети: ${saved.network_id}\n` +
               `Статус: ${STATUS[saved.status]} · время модели: ${clock(saved.model_time_s)}\n` +
-              `Режим: фиксированный\n\n${summary}`;
+              `Режим: ${saved.mode === 'adaptive' ? 'адаптивный' : 'фиксированный'}\n\n${summary}`;
           } catch (error) { $('runs-message').textContent = error.message; }
         });
         td.append(button); tr.append(td); return tr;
@@ -215,23 +264,63 @@
     return;
   }
 
+  $('login-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    $('login-error').textContent = '';
+    try {
+      const result = await request('/api/auth/login', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({username: $('login-username').value, password: $('login-password').value})
+      });
+      $('login-password').value = '';
+      setUser(result.user);
+    } catch (error) {
+      $('login-error').textContent = error.message;
+    }
+  });
+  $('logout').addEventListener('click', async () => {
+    try { await request('/api/auth/logout', {method: 'POST'}); }
+    catch (error) { $('login-error').textContent = `Не удалось завершить сеанс: ${error.message}`; }
+    setUser(null);
+  });
+  $('signal-settings-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const min_green_s = Number($('min-green').value), max_green_s = Number($('max-green').value);
+    $('signal-settings-message').textContent = 'Сохраняем…';
+    try {
+      const result = await request('/api/settings/signals', {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({min_green_s, max_green_s})
+      });
+      $('signal-settings-message').textContent = `Сохранено: ${result.min_green_s}–${result.max_green_s} с.`;
+    } catch (error) {
+      $('signal-settings-message').textContent = error.message;
+    }
+  });
+  $('mode').addEventListener('change', controls);
   $('sim-start').addEventListener('click', () => {
     if (latest?.status === 'paused') return command('resume');
     const seed = Number($('seed').value);
     if (!$('seed').value.trim() || !Number.isInteger(seed) || seed < 0 || seed > 2147483647) {
       $('simulation-error').textContent = 'Seed должен быть целым числом от 0 до 2147483647.'; return;
     }
-    command('start', {scenario: $('scenario').value, seed, mode: 'fixed', speed: selectedSpeed});
+    command('start', {scenario: $('scenario').value, seed, mode: $('mode').value, speed: selectedSpeed});
   });
   $('sim-pause').addEventListener('click', () => command('pause'));
   $('sim-reset').addEventListener('click', () => command('reset'));
   document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => command('speed', {speed: Number(b.dataset.speed)})));
   $('refresh-runs').addEventListener('click', refreshRuns);
   document.querySelector('[data-page="analytics"]').addEventListener('click', refreshRuns);
-  poll(); setInterval(() => {
-    if (performance.now() - lastStreamAt > 1500 || !connected) poll();
+  request('/api/auth/me').then(setUser).catch(error => {
+    if (error.status !== 401) $('login-error').textContent = `Сервер авторизации недоступен: ${error.message}`;
+  });
+  setInterval(() => {
+    if (currentUser && (performance.now() - lastStreamAt > 1500 || !connected)) poll();
   }, 1000);
-  window.addEventListener('online', () => { lastStreamAt = 0; poll(); });
+  window.addEventListener('online', () => {
+    lastStreamAt = 0;
+    if (currentUser) poll();
+  });
   window.addEventListener('offline', () => {
     connected = false;
     $('source').textContent = 'Нет связи с сервером';
