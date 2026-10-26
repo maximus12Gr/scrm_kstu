@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Network, Node, Road, Role, User
+from app.models import Network, Node, Road, Role, User, utcnow
 from app.security import hash_password
 
 GRID_STEP_M = 300
@@ -243,8 +243,6 @@ def load_network_file(db: Session, path: Path | None = None) -> Network:
 
 
 def get_active_network(db: Session) -> Network | None:
-    if _active_network_id is not None:
-        return db.get(Network, _active_network_id)
     return db.scalar(select(Network).order_by(Network.id.desc()).limit(1))
 
 

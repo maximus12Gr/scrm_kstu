@@ -54,6 +54,7 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 .runs-hint{font-size:12px;margin:6px 0 12px}.runs-wrap{overflow-x:auto}
 .runs{width:100%;border-collapse:collapse;font-size:13px}.runs th{text-align:left;font-size:10px;letter-spacing:.5px;color:#7a8c98;font-weight:600;border-bottom:1px solid #edf1f4;padding:6px 8px}
 .runs td{padding:8px;border-bottom:1px solid #f1f4f6;color:#234251;white-space:nowrap}.runs tr.viewing td{background:#e3f3f1}.runs .btn{padding:4px 10px;font-size:12px}
+
 .simulation-controls{margin-bottom:28px;min-height:0!important;padding:18px 22px!important}
 .control-fields,.control-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .control-fields{margin-bottom:14px;gap:24px}.control-fields label{margin:0;color:#627783;font-size:12px}
