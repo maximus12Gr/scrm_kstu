@@ -17,7 +17,7 @@
   const LEVEL_TEXT = {green: 'Свободно', yellow: 'Умеренно', red: 'Затор', gray: 'Нет данных'};
   const HISTORY_LEN = 60, MAX_NOTES = 50;
 
-  let state = null, selected = null, demo = true, topoKey = '', lastSample = 0;
+  let state = null, selected = null, demo = location.protocol === 'file:', topoKey = '', lastSample = 0;
   const thr = {low: 0.3, high: 0.6};          // пороги цвета: доля очереди от вместимости
   const roadEls = new Map(), junctionEls = new Map(), carEls = new Map(), history = new Map();
   let carLayer = null, signatures = {};
@@ -89,10 +89,15 @@
       const dot = el('circle', {cx: node.x, cy: node.y, r: 9, fill: COLORS.gray, stroke: '#ffffff', 'stroke-width': 2});
       const label = el('text', {x: node.x, y: node.y - 29, 'text-anchor': 'middle', fill: '#18364b', 'font-size': 14, 'font-weight': 700, class: 'jlabel'}, node.id);
       g.append(ring, dot, label);
+      const signals = el('g', {class: 'traffic-signals'});
+      const ns = el('circle', {cx: node.x, cy: node.y - 15, r: 3, fill: '#dc6363', class: 'signal-ns'});
+      const ew = el('circle', {cx: node.x + 15, cy: node.y, r: 3, fill: '#dc6363', class: 'signal-ew'});
+      signals.append(ns, ew, el('title', {}, 'Сверху: Север–Юг. Справа: Восток–Запад.'));
+      g.append(signals);
       g.addEventListener('click', () => select(node.id));
       g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(node.id); } });
       junctions.append(g);
-      junctionEls.set(node.id, {g, ring, dot, label});
+      junctionEls.set(node.id, {g, ring, dot, label, ns, ew});
     }
     carLayer = cars; carEls.clear();
     svg.replaceChildren(bg, roads, cars, junctions);
@@ -143,7 +148,7 @@
       if (cx >= 0 && cx <= W && cy >= 0 && cy <= H) visible++;
       let node = carEls.get(car.id);
       if (!node) { node = makeCar(car.id); carEls.set(car.id, node); carLayer.append(node); }
-      node.setAttribute('transform', `translate(${cx - dy / len * 10} ${cy + dx / len * 10}) rotate(${Math.atan2(dy, dx) * 180 / Math.PI})`);
+      node.setAttribute('transform', `translate(${cx - dy / len * 10} ${cy + dx / len * 10}) rotate(${Math.atan2(dy, dx) * 180 / Math.PI}) scale(${demo ? 1 : .22})`);
       seen.add(car.id);
     }
     for (const [id, node] of carEls) if (!seen.has(id)) { node.remove(); carEls.delete(id); }
@@ -158,6 +163,8 @@
       e.dot.setAttribute('fill', COLORS[info.level]);
       e.ring.setAttribute('stroke', selected === node.id ? '#008d85' : '#e4ebee');
       e.label.style.display = $('show-labels').checked ? '' : 'none';
+      e.ns.setAttribute('fill', node.phase === 'NS_GREEN' ? '#4be4a2' : node.phase === 'NS_YELLOW' ? '#ffcc55' : '#ff6262');
+      e.ew.setAttribute('fill', node.phase === 'EW_GREEN' ? '#4be4a2' : node.phase === 'EW_YELLOW' ? '#ffcc55' : '#ff6262');
       if (sample && info.knownCapacity > 0) {
         const series = history.get(node.id) || [];
         series.push(info.totalQueue / info.knownCapacity);
@@ -209,12 +216,17 @@
     signatures.card = sig;
     box.className = '';
 
-    const head = h('div', 'card-head');
-    head.append(h('strong', '', node.id));
-    const close = h('button', 'card-close', '×');
-    close.type = 'button'; close.setAttribute('aria-label', 'Закрыть карточку');
-    close.addEventListener('click', () => select(null));
-    head.append(close);
+    let head = box.querySelector('.card-head');
+    if (!head) {
+      head = h('div', 'card-head');
+      head.append(h('strong', '', node.id));
+      const close = h('button', 'card-close', '×');
+      close.type = 'button'; close.setAttribute('aria-label', 'Закрыть карточку');
+      close.addEventListener('click', () => select(null));
+      head.append(close);
+      box.replaceChildren(head);
+    }
+    head.querySelector('strong').textContent = node.id;
 
     const pill = h('div', 'pill ' + info.level,
       info.worst === null ? LEVEL_TEXT.gray : `${LEVEL_TEXT[info.level]} · самый загруженный подход ${pct(info.worst)}`);
@@ -254,7 +266,8 @@
       s.append(el('polyline', {points: pts, fill: 'none', stroke: COLORS[info.level], 'stroke-width': 2, 'stroke-linejoin': 'round'}));
       chart.append(s, h('p', 'spark-cap', `Последние ${hist.length} с`));
     }
-    box.replaceChildren(head, pill, facts, table, chart);
+    while (head.nextSibling) head.nextSibling.remove();
+    box.append(pill, facts, table, chart);
   }
 
   // ---------- Уведомления ----------
@@ -317,6 +330,7 @@
 
   // Точка подключения сервера: вызывайте setState не реже раза в секунду.
   window.TrafficMap = {
+    resetHistory() { history.clear(); lastSample = 0; signatures.card = null; },
     setState(snapshot) {
       validate(snapshot);
       state = JSON.parse(JSON.stringify(snapshot));
@@ -338,6 +352,7 @@
   updateLegend();
 
   const start = performance.now();
+  if (demo) $('source').textContent = 'Демонстрационные данные';
   function tick() { if (demo) { state = window.TrafficDemo.snapshot((performance.now() - start) / 1000); update(); } }
   tick(); setInterval(tick, 100);
 })();

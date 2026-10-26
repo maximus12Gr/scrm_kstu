@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from pathlib import Path
 
 from sqlalchemy import select
@@ -10,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import Network, Node, Road, Role, User
 from app.security import hash_password
+
+_active_network_id: int | None = None
 
 
 class NetworkFileError(ValueError):
@@ -25,6 +28,11 @@ def validate_network(data: dict) -> None:
     if len(node_ids) != len(set(node_ids)):
         raise NetworkFileError("Повторяющиеся id узлов")
     nodes = set(node_ids)
+    for node in data["nodes"]:
+        if node.get("type") not in ("intersection", "gate"):
+            raise NetworkFileError(f"Узел {node['id']}: неизвестный тип")
+        for axis in ("x", "y"):
+            _number(node.get(axis), f"Узел {node['id']}: {axis}")
 
     road_ids = set()
     for r in data["roads"]:
@@ -33,23 +41,60 @@ def validate_network(data: dict) -> None:
         road_ids.add(r["id"])
         if r["from"] not in nodes or r["to"] not in nodes:
             raise NetworkFileError(f"Дорога {r['id']} ссылается на несуществующий узел")
-        if r["length_m"] <= 0 or r["speed_limit_kmh"] <= 0:
-            raise NetworkFileError(f"Дорога {r['id']}: длина и скорость должны быть больше нуля")
+        _number(r.get("length_m"), f"Дорога {r['id']}: длина", positive=True)
+        _number(r.get("speed_limit_kmh"), f"Дорога {r['id']}: скорость", positive=True)
+        capacity = r.get("capacity_veh", int(r["length_m"] // 7))
+        if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity <= 0:
+            raise NetworkFileError(f"Дорога {r['id']}: вместимость должна быть целым числом больше нуля")
         if r.get("status", "open") not in ("open", "slow", "closed"):
             raise NetworkFileError(f"Дорога {r['id']}: недопустимое состояние {r['status']}")
+        if "turn_probabilities" in r:
+            _validate_turns(r["turn_probabilities"])
 
-    total = sum(data["turn_probabilities"].values())
+    _validate_turns(data["turn_probabilities"])
+    signals = data["signal_defaults"]
+    for name in ("green_s", "yellow_s", "all_red_s"):
+        _number(signals.get(name), f"Сигналы: {name}", positive=True)
+    cycle = 2 * sum(signals[name] for name in ("green_s", "yellow_s", "all_red_s"))
+    if "cycle_s" in signals and signals["cycle_s"] != cycle:
+        raise NetworkFileError("Длительность цикла не совпадает с суммой длительностей фаз")
+
+    entries = {r["from"] for r in data["roads"] if r.get("kind") == "entry"}
+    for code, sc in data["scenarios"].items():
+        _number(sc.get("duration_s", 3600), f"Сценарий {code}: длительность", positive=True)
+        for gate, rate in sc.get("entry_rates_veh_h", {}).items():
+            if gate not in entries:
+                raise NetworkFileError(f"Сценарий {code}: неизвестный въезд {gate}")
+            _number(rate, f"Сценарий {code}: интенсивность {gate}", nonnegative=True)
+        for event in sc.get("events", []):
+            if event.get("road") not in road_ids:
+                raise NetworkFileError(f"Сценарий {code}: событие с неизвестной дорогой")
+            _number(event.get("at_s"), f"Сценарий {code}: начало события", nonnegative=True)
+            _number(event.get("duration_s"), f"Сценарий {code}: длительность события", positive=True)
+            if event.get("status") not in ("open", "slow", "closed"):
+                raise NetworkFileError(f"Сценарий {code}: недопустимое состояние дороги в событии")
+
+
+def _number(value, label: str, *, positive=False, nonnegative=False) -> None:
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or (positive and value <= 0)
+            or (nonnegative and value < 0)):
+        raise NetworkFileError(f"{label}: недопустимое числовое значение")
+
+
+def _validate_turns(turns: dict) -> None:
+    if set(turns) != {"straight", "left", "right"}:
+        raise NetworkFileError("Нужны вероятности поворотов straight, left и right")
+    for value in turns.values():
+        _number(value, "Вероятность поворота", nonnegative=True)
+    total = sum(turns.values())
     if abs(total - 1.0) > 1e-6:
         raise NetworkFileError(f"Сумма вероятностей поворотов = {total}, должна быть 1")
-
-    for code, sc in data["scenarios"].items():
-        for gate in sc.get("entry_rates_veh_h", {}):
-            if gate not in nodes:
-                raise NetworkFileError(f"Сценарий {code}: неизвестный въезд {gate}")
 
 
 def load_network_file(db: Session, path: Path | None = None) -> Network:
     """Загружает сеть из файла. Если такой же файл уже загружен — возвращает существующую запись."""
+    global _active_network_id
     path = path or settings.network_file
     raw_bytes = path.read_bytes()
     data = json.loads(raw_bytes)
@@ -58,6 +103,7 @@ def load_network_file(db: Session, path: Path | None = None) -> Network:
 
     existing = db.scalar(select(Network).where(Network.checksum == checksum))
     if existing:
+        _active_network_id = existing.id
         return existing
 
     net = Network(
@@ -88,10 +134,13 @@ def load_network_file(db: Session, path: Path | None = None) -> Network:
     db.add(net)
     db.commit()
     db.refresh(net)
+    _active_network_id = net.id
     return net
 
 
 def get_active_network(db: Session) -> Network | None:
+    if _active_network_id is not None:
+        return db.get(Network, _active_network_id)
     return db.scalar(select(Network).order_by(Network.id.desc()).limit(1))
 
 

@@ -3,8 +3,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
-from app.config import settings
+from app.config import BASE_DIR, settings
 from app.db import SessionLocal, init_db
 from app.network_loader import load_network_file, seed_users
 from app.routers import network, simulation, ws
@@ -22,8 +23,11 @@ async def lifespan(app: FastAPI):
         logging.getLogger(__name__).info(
             "Сеть '%s' загружена: %d узлов, %d дорог", net.name, len(net.nodes), len(net.roads)
         )
-    yield
-    await manager.shutdown()
+    await manager.startup()
+    try:
+        yield
+    finally:
+        await manager.shutdown()
 
 
 app = FastAPI(
@@ -45,3 +49,7 @@ app.include_router(ws.router)
 @app.get("/api/health", tags=["Служебное"])
 def health():
     return {"status": "ok"}
+
+
+# API and WebSocket routes must be registered before the root static mount.
+app.mount("/", StaticFiles(directory=BASE_DIR.parent / "web", html=True), name="web")

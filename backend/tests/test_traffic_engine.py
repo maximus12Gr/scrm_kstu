@@ -1,0 +1,159 @@
+"""Safety and reproducibility checks for the connected fixed-plan model."""
+
+import copy
+import json
+
+import pytest
+
+from app.config import settings
+from app.simulation import create_engine
+from app.simulation.traffic_engine import GAP_M, TrafficEngine, _Vehicle
+
+
+@pytest.fixture
+def network():
+    return json.loads(settings.network_file.read_text(encoding="utf-8"))
+
+
+def empty_engine(network, scenario="S1"):
+    network = copy.deepcopy(network)
+    network["scenarios"][scenario]["entry_rates_veh_h"] = {}
+    return TrafficEngine(network, scenario, 42)
+
+
+@pytest.mark.parametrize("time_s", [41, 44, 45, 86, 89])
+def test_car_cannot_cross_on_yellow_or_red(network, time_s):
+    engine = empty_engine(network)
+    engine.time = time_s
+    road = engine.roads["N1-I1"]
+    car = _Vehicle(1, road.id, pos=road.length - 1, v=road.vmax, next_road="I1-I4")
+    engine.on_road[road.id] = [car]
+    engine.step(0.2)
+    assert car.road == road.id
+    assert car.pos < road.length
+    assert not engine.on_road["I1-I4"]
+
+
+def test_car_crosses_on_green_and_moves_only_once_per_tick(network):
+    engine = empty_engine(network)
+    engine.time = 10
+    road = engine.roads["N1-I1"]
+    car = _Vehicle(1, road.id, pos=road.length - 1, v=10, next_road="I1-I4")
+    engine.on_road[road.id] = [car]
+    engine.step(0.1)
+    assert car.road == "I1-I4"
+    assert 0 <= car.pos < 0.1
+    assert engine.get_state()["stats"]["vehicles_in_network"] == 1
+
+
+def test_full_destination_blocks_intersection_even_if_entrance_is_clear(network):
+    engine = empty_engine(network)
+    engine.time = 10
+    destination = engine.roads["I1-I4"]
+    destination.capacity = 1
+    engine.on_road[destination.id] = [_Vehicle(2, destination.id, pos=100)]
+    road = engine.roads["N1-I1"]
+    car = _Vehicle(1, road.id, pos=road.length - 1, v=road.vmax, next_road=destination.id)
+    engine.on_road[road.id] = [car]
+    engine.step(0.2)
+    assert car.road == road.id
+    assert car.pos < road.length
+    assert len(engine.on_road[destination.id]) == 1
+
+
+def test_simultaneous_turns_reserve_destination_capacity(network):
+    engine = empty_engine(network)
+    engine.time = 10
+    destination = "I1-I2"
+    engine.roads[destination].capacity = 1
+    for number, road_id in enumerate(("N1-I1", "I4-I1"), 1):
+        road = engine.roads[road_id]
+        engine.on_road[road_id] = [
+            _Vehicle(number, road_id, pos=road.length - 0.6, v=10, next_road=destination)
+        ]
+    engine.step(0.1)
+    assert len(engine.on_road[destination]) == 1
+    assert len(engine._vehicles()) == 2
+    assert sum(bool(engine.on_road[road_id]) for road_id in ("N1-I1", "I4-I1")) == 1
+
+
+def test_car_already_near_stop_line_never_moves_backwards_when_merge_is_blocked(network):
+    engine = empty_engine(network)
+    engine.time = 10
+    road = engine.roads["N1-I1"]
+    car = _Vehicle(1, road.id, pos=road.length - 0.1, v=10, next_road="I1-I4")
+    engine.on_road[road.id] = [car]
+    engine.on_road["I1-I4"] = [_Vehicle(2, "I1-I4", pos=GAP_M + 0.1)]
+    previous = car.pos
+    engine.step(0.1)
+    assert car.road == road.id
+    assert car.pos >= previous
+
+
+def test_following_gap_capacity_and_vehicle_conservation_during_rush_hour(network):
+    engine = TrafficEngine(network, "S2", 7)
+    for _ in range(1800):
+        engine.step(0.1)
+        for road_id, cars in engine.on_road.items():
+            assert len(cars) <= engine.roads[road_id].capacity
+            assert all(0 <= car.pos < engine.roads[road_id].length for car in cars)
+            assert all(car.v <= engine.roads[road_id].vmax + 1e-8 for car in cars)
+            assert all(front.pos - rear.pos >= GAP_M - 1e-8 for front, rear in zip(cars, cars[1:]))
+        assert engine.total_arrivals == (
+            len(engine._vehicles()) + engine.completed + sum(len(queue) for queue in engine._arrivals.values())
+        )
+    assert engine.completed > 0
+
+
+@pytest.mark.parametrize("incoming,turn,expected", [
+    ("I2-I5", "straight", "I5-I8"), ("I2-I5", "right", "I5-I4"), ("I2-I5", "left", "I5-I6"),
+    ("I8-I5", "straight", "I5-I2"), ("I8-I5", "right", "I5-I6"), ("I8-I5", "left", "I5-I4"),
+    ("I4-I5", "straight", "I5-I6"), ("I4-I5", "right", "I5-I8"), ("I4-I5", "left", "I5-I2"),
+    ("I6-I5", "straight", "I5-I4"), ("I6-I5", "right", "I5-I2"), ("I6-I5", "left", "I5-I8"),
+])
+def test_turn_probabilities_use_the_direction_of_travel(network, incoming, turn, expected):
+    network["turn_probabilities"] = {name: float(name == turn) for name in ("straight", "right", "left")}
+    engine = empty_engine(network)
+    assert engine._choose_next(engine.roads[incoming]) == expected
+
+
+def test_scenario_closure_starts_and_ends_at_configured_model_time(network):
+    network["scenarios"]["S3"]["events"] = [
+        {"road": "I5-I6", "at_s": 1, "duration_s": 1, "status": "closed"}
+    ]
+    engine = empty_engine(network, "S3")
+    engine.step(1)
+    assert engine.get_state()["roads"]["I5-I6"]["status"] == "closed"
+    assert not engine._has_space("I5-I6")
+    engine.step(1)
+    assert engine.get_state()["roads"]["I5-I6"]["status"] == "open"
+
+
+def test_speed_chunking_does_not_change_fixed_step_results(network):
+    a, b = TrafficEngine(network, "S2", 123), TrafficEngine(network, "S2", 123)
+    a.step(100)
+    for _ in range(1000):
+        b.step(0.1)
+    assert a.get_state() == b.get_state()
+    assert a.summary() == b.summary()
+
+
+def test_completion_clamps_time_and_further_steps_do_nothing(network):
+    network["scenarios"]["S1"]["duration_s"] = 1.05
+    engine = TrafficEngine(network, "S1", 42)
+    engine.step(10)
+    assert engine.time == 1.05
+    assert engine.finished
+    state = engine.get_state()
+    engine.step(5)
+    assert engine.get_state() == state
+
+
+@pytest.mark.parametrize("step", [0, -1, True, float("nan"), float("inf")])
+def test_reject_invalid_step(network, step):
+    with pytest.raises(ValueError):
+        TrafficEngine(network, "S1", 42).step(step)
+
+
+def test_factory_connects_the_traffic_model(network):
+    assert isinstance(create_engine(network, "S1", 42, "fixed"), TrafficEngine)

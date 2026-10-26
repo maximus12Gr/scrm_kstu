@@ -3,6 +3,7 @@
 Запуск: pip install pytest playwright && playwright install chromium && pytest tests/test_map_ui.py
 Без playwright тесты пропускаются.
 """
+import os
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,8 @@ def snapshot(queue, capacity=20, status="open"):
 @pytest.fixture()
 def page():
     with sync_api.sync_playwright() as p:
-        browser = p.chromium.launch()
+        channel = os.environ.get("PLAYWRIGHT_CHROMIUM_CHANNEL")
+        browser = p.chromium.launch(**({"channel": channel} if channel else {}))
         pg = browser.new_page(viewport={"width": 1280, "height": 900})
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))

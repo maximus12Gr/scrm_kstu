@@ -1,8 +1,11 @@
 import os
+import tempfile
+from pathlib import Path
 
 # Тесты работают с отдельной базой, чтобы не трогать рабочие данные
-os.environ["DATABASE_URL"] = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+psycopg://stc:stc@localhost:5432/stc_test"
+_test_directory = tempfile.TemporaryDirectory(prefix="traffic-tests-")
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or (
+    "sqlite:///" + (Path(_test_directory.name) / "test.db").as_posix()
 )
 os.environ.setdefault("SNAPSHOT_INTERVAL", "5")
 os.environ.setdefault("BROADCAST_INTERVAL", "0.2")
@@ -22,3 +25,8 @@ def client():
     with TestClient(app) as c:
         yield c
     Base.metadata.drop_all(bind=engine)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    engine.dispose()
+    _test_directory.cleanup()
