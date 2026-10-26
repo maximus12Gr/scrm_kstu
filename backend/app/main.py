@@ -23,8 +23,11 @@ async def lifespan(app: FastAPI):
         logging.getLogger(__name__).info(
             "Сеть '%s' загружена: %d узлов, %d дорог", net.name, len(net.nodes), len(net.roads)
         )
-    yield
-    await manager.shutdown()
+    await manager.startup()
+    try:
+        yield
+    finally:
+        await manager.shutdown()
 
 
 app = FastAPI(

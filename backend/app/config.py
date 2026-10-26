@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -9,18 +10,17 @@ REPO_DIR = BASE_DIR.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://stc:stc@localhost:5432/stc"
-    # Общие файлы настроек проекта: network.json, scenarios.json, algorithms.json
+    database_url: str = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
     config_dir: Path = REPO_DIR / "config"
-    # Каталог веб-интерфейса, который сервер отдаёт по адресу /
     web_dir: Path = REPO_DIR / "web"
+    network_file: Path = BASE_DIR / "data" / "network.json"
 
     # Шаг модели, с
-    sim_dt: float = 0.1
+    sim_dt: float = Field(0.1, gt=0)
     # Как часто (в реальных секундах) отправлять состояние в интерфейс
-    broadcast_interval: float = 0.5
+    broadcast_interval: float = Field(0.1, gt=0)
     # Как часто (в модельных секундах) сохранять снимок состояния в БД
-    snapshot_interval: float = 10.0
+    snapshot_interval: float = Field(10.0, gt=0)
 
     cors_origins: str = "*"
 

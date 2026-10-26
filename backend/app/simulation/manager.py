@@ -5,7 +5,11 @@ import asyncio
 import contextlib
 import logging
 import time
+from bisect import bisect_right
 from dataclasses import dataclass
+from itertools import accumulate
+
+from sqlalchemy import select
 
 from app.config import settings
 from app.db import SessionLocal
@@ -34,6 +38,7 @@ class RunInfo:
     mode: str
     seed: int
     duration_s: float
+    network_id: int | None = None
 
 
 class SimulationManager:
@@ -46,6 +51,21 @@ class SimulationManager:
         self._subscribers: set[asyncio.Queue] = set()
         self._lock = asyncio.Lock()
         self._last_snapshot_t = -1e9
+        self._signal_boundaries: tuple[float, ...] = ()
+        self._signal_cycle = 90.0
+        self._last_signal_phase = (0, 0)
+
+    async def startup(self) -> None:
+        """Reset transient state and close runs interrupted by a previous process."""
+        self.engine = None
+        self.run = None
+        self.status = "idle"
+        self.speed = 1
+        self._task = None
+        self._subscribers.clear()
+        self._lock = asyncio.Lock()
+        self._last_snapshot_t = -1e9
+        await asyncio.to_thread(self._db_recover_runs)
 
     # ---------- публичные команды ----------
     async def start(self, network_id: int, network: dict, scenario: str, seed: int,
@@ -61,14 +81,23 @@ class SimulationManager:
                 raise SimulationError(f"Неизвестный сценарий '{scenario}'")
 
             engine = create_engine(network, scenario, seed, mode)
-            duration = float(network["scenarios"][scenario]["duration_minutes"] * 60)
+            scenario_config = network["scenarios"][scenario]
+            duration = float(scenario_config.get(
+                "duration_s", scenario_config.get("duration_minutes", 60) * 60
+            ))
             run_id = await asyncio.to_thread(
                 self._db_create_run, network_id, scenario, mode, seed, speed, duration, user
             )
             self.engine = engine
-            self.run = RunInfo(run_id, scenario, mode, seed, duration)
+            self.run = RunInfo(run_id, scenario, mode, seed, duration, network_id=network_id)
             self.speed = speed
             self.status = "running"
+            plan = network["signal_defaults"]
+            durations = [float(plan[name]) for name in ("green_s", "yellow_s", "all_red_s")] * 2
+            boundaries = tuple(accumulate(durations))
+            self._signal_cycle = boundaries[-1]
+            self._signal_boundaries = boundaries[:-1]
+            self._last_signal_phase = self._signal_phase_at(0.0)
             self._last_snapshot_t = -1e9
             await self._save_snapshot()
             self._task = asyncio.create_task(self._loop(), name=f"simulation-run-{run_id}")
@@ -81,6 +110,7 @@ class SimulationManager:
             if self.status != "running":
                 raise SimulationError("Моделирование не выполняется", 409)
             self.status = "paused"
+            await self._save_snapshot(force=True)
             await asyncio.to_thread(self._db_update_run, RunStatus.paused)
         await self._broadcast()
         return self.status_dict()
@@ -97,9 +127,10 @@ class SimulationManager:
     async def set_speed(self, speed: int) -> dict:
         if speed not in ALLOWED_SPEEDS:
             raise SimulationError(f"Допустимое ускорение: {ALLOWED_SPEEDS}")
-        self.speed = speed
-        if self.run:
-            await asyncio.to_thread(self._db_update_run, None)
+        async with self._lock:
+            self.speed = speed
+            if self.run:
+                await asyncio.to_thread(self._db_update_run, None)
         await self._broadcast()
         return self.status_dict()
 
@@ -129,6 +160,7 @@ class SimulationManager:
             "allowed_speeds": list(ALLOWED_SPEEDS),
             "run": None if not self.run else {
                 "id": self.run.id, "scenario": self.run.scenario, "mode": self.run.mode,
+                "network_id": self.run.network_id,
                 "seed": self.run.seed, "duration_s": self.run.duration_s,
                 "model_time_s": round(self.engine.time, 2) if self.engine else None,
             },
@@ -139,7 +171,9 @@ class SimulationManager:
 
     # ---------- подписчики (WebSocket) ----------
     def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        # Keep short signal transitions if several frames arrive within one batch.
+        # The bound still prevents a slow connection from accumulating history.
+        q: asyncio.Queue = asyncio.Queue(maxsize=16)
         self._subscribers.add(q)
         return q
 
@@ -151,15 +185,20 @@ class SimulationManager:
             return
         msg = self.message()
         for q in list(self._subscribers):
-            if q.full():  # медленному клиенту отдаём только самое свежее состояние
+            if q.full():
                 with contextlib.suppress(asyncio.QueueEmpty):
                     q.get_nowait()
             q.put_nowait(msg)
 
+    def _signal_phase_at(self, time_s: float) -> tuple[int, int]:
+        cycle = int((time_s + 1e-8) // self._signal_cycle)
+        elapsed = max(0.0, time_s - cycle * self._signal_cycle)
+        return cycle, bisect_right(self._signal_boundaries, elapsed + 1e-8)
+
     # ---------- основной цикл ----------
     async def _loop(self) -> None:
         dt = settings.sim_dt
-        tick = min(0.05, settings.broadcast_interval)
+        tick = min(0.025, settings.broadcast_interval / 2)
         last = time.monotonic()
         last_broadcast = 0.0
         backlog = 0.0
@@ -168,28 +207,38 @@ class SimulationManager:
                 await asyncio.sleep(tick)
                 now = time.monotonic()
                 elapsed, last = now - last, now
-                if self.status != "running" or self.engine is None:
-                    backlog = 0.0
-                    continue
+                # Serialize stepping and persistence with control commands: a pause
+                # response guarantees that no pending batch can advance the model.
+                async with self._lock:
+                    if self.status != "running" or self.engine is None:
+                        backlog = 0.0
+                        continue
 
-                backlog = min(backlog + elapsed * self.speed, MAX_CATCHUP_S)
-                while backlog >= dt and not self.engine.finished:
-                    self.engine.step(dt)
-                    backlog -= dt
-                    if self.engine.time - self._last_snapshot_t >= settings.snapshot_interval - 1e-9:
-                        await self._save_snapshot()
+                    backlog = min(backlog + elapsed * self.speed, MAX_CATCHUP_S)
+                    while backlog >= dt and not self.engine.finished:
+                        self.engine.step(dt)
+                        backlog -= dt
+                        phase = self._signal_phase_at(self.engine.time)
+                        if phase != self._last_signal_phase:
+                            self._last_signal_phase = phase
+                            # At x10 the one-second all-red phase lasts only
+                            # 100 ms. Publish phase boundaries as well as frames.
+                            await self._broadcast()
+                            await asyncio.sleep(0)
+                        if self.engine.time - self._last_snapshot_t >= settings.snapshot_interval - 1e-9:
+                            await self._save_snapshot()
 
-                if self.engine.finished:
-                    await self._save_snapshot(force=True)
-                    await asyncio.to_thread(self._db_finish_run, RunStatus.completed)
-                    self.status = "completed"
-                    await self._broadcast()
-                    log.info("Запуск %s завершён", self.run.id if self.run else "?")
-                    return
+                    if self.engine.finished:
+                        await self._save_snapshot(force=True)
+                        await asyncio.to_thread(self._db_finish_run, RunStatus.completed)
+                        self.status = "completed"
+                        await self._broadcast()
+                        log.info("Запуск %s завершён", self.run.id if self.run else "?")
+                        return
 
-                if now - last_broadcast >= settings.broadcast_interval:
-                    last_broadcast = now
-                    await self._broadcast()
+                    if now - last_broadcast >= settings.broadcast_interval:
+                        last_broadcast = now
+                        await self._broadcast()
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -212,10 +261,30 @@ class SimulationManager:
             return
         if force and t == self._last_snapshot_t:
             return
-        self._last_snapshot_t = t
         await asyncio.to_thread(self._db_save_state, self.run.id, t, self.engine.get_state())
+        self._last_snapshot_t = t
 
     # ---------- работа с БД (выполняется в отдельном потоке) ----------
+    @staticmethod
+    def _db_recover_runs() -> None:
+        with SessionLocal() as db:
+            interrupted = db.scalars(
+                select(SimulationRun).where(SimulationRun.status.in_([RunStatus.running, RunStatus.paused]))
+            ).all()
+            for run in interrupted:
+                saved = db.scalar(
+                    select(RunState).where(RunState.run_id == run.id)
+                    .order_by(RunState.model_time_s.desc(), RunState.id.desc()).limit(1)
+                )
+                run.status = RunStatus.stopped
+                run.finished_at = utcnow()
+                run.summary = {"model_time_s": run.model_time_s, "interrupted": True}
+                if saved:
+                    run.model_time_s = saved.model_time_s
+                    run.summary.update(saved.state.get("stats", {}))
+                    run.summary["model_time_s"] = saved.model_time_s
+            db.commit()
+
     @staticmethod
     def _db_create_run(network_id, scenario, mode, seed, speed, duration, user) -> int:
         with SessionLocal() as db:
