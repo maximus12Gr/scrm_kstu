@@ -23,6 +23,19 @@ def isolated_engine(network, *, initial_waiting=0):
     return TrafficEngine(network, "S1", 42)
 
 
+def set_engine_time(engine, time_s):
+    engine.time = time_s
+    elapsed = time_s % engine.cycle
+    durations = (engine.green, engine.yellow, engine.all_red) * 2
+    phase = 0
+    while phase < len(durations) - 1 and elapsed >= durations[phase] - 1e-9:
+        elapsed -= durations[phase]
+        phase += 1
+    for clock in engine._signal_clocks.values():
+        clock.phase = phase
+        clock.elapsed = elapsed
+
+
 def add_car(engine, *, outgoing="I1-I2", incoming="N1-I1", number=1):
     road = engine.roads[incoming]
     car = _Vehicle(number, incoming, pos=road.length - 0.6, v=10, next_road=outgoing)
@@ -48,7 +61,7 @@ def test_initial_state_has_real_waiting_people_on_both_pavements(network):
 ])
 def test_signal_countdown_matches_the_actual_90_second_plan(network, time_s, ns, ew, remaining):
     engine = isolated_engine(network)
-    engine.time = time_s
+    set_engine_time(engine, time_s)
     signal = engine.get_state()["signals"]["I5"]
     assert signal["ns"] == ns and signal["ew"] == ew
     assert signal["lights"] == {"NS": ns, "EW": ew}
@@ -83,7 +96,7 @@ def test_people_on_red_wait_until_the_other_direction_gets_green(network):
 
 def test_late_arrival_does_not_start_without_time_to_finish(network):
     engine = isolated_engine(network)
-    engine.time = 30
+    set_engine_time(engine, 30)
     person = engine.pedestrians._arrive("I5-E", 30)
     engine.step(11)
     state = engine.get_state()
@@ -95,7 +108,7 @@ def test_late_arrival_does_not_start_without_time_to_finish(network):
 
 def test_last_safe_start_finishes_two_seconds_before_yellow(network):
     engine = isolated_engine(network)
-    engine.time = 29
+    set_engine_time(engine, 29)
     engine.pedestrians._arrive("I5-E", 29)
     engine.step(0.1)
     state = engine.get_state()

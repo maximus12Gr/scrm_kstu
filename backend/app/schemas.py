@@ -1,6 +1,23 @@
 from datetime import datetime
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field
+from pydantic import model_validator
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class SignalBoundsRequest(BaseModel):
+    min_green_s: float = Field(15, ge=1, le=300)
+    max_green_s: float = Field(60, ge=1, le=300)
+
+    @model_validator(mode="after")
+    def validate_bounds(self):
+        if self.min_green_s > self.max_green_s:
+            raise ValueError("Минимальное время зелёного не может быть больше максимального.")
+        return self
 
 
 class StartRequest(BaseModel):

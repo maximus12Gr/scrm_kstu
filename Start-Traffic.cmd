@@ -1,6 +1,19 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+docker info >nul 2>nul
+if errorlevel 1 (
+  echo Docker Desktop is required. Start Docker Desktop and try again.
+  goto failed
+)
+pushd backend
+docker compose up -d --wait db
+if errorlevel 1 (
+  popd
+  echo PostgreSQL could not be started. Check Docker Desktop and port 5433.
+  goto failed
+)
+popd
 if not exist ".venv\Scripts\python.exe" (
   where py >nul 2>nul
   if errorlevel 1 (
@@ -14,6 +27,7 @@ if not exist ".venv\Scripts\python.exe" (
 if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -m pip install -r backend\requirements.txt
 if errorlevel 1 goto failed
+set "DATABASE_URL=postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
 echo.
 echo Open http://127.0.0.1:8000 after the server starts.
 echo Keep this window open. Press Ctrl+C to stop the server.

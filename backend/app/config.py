@@ -1,15 +1,19 @@
 from pathlib import Path
+import secrets
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = BASE_DIR.parent
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
 
-    database_url: str = "sqlite:///" + (BASE_DIR / "data" / "traffic.db").as_posix()
+    database_url: str = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
+    config_dir: Path = REPO_DIR / "config"
+    web_dir: Path = REPO_DIR / "web"
     network_file: Path = BASE_DIR / "data" / "network.json"
 
     # Шаг модели, с
@@ -28,6 +32,10 @@ class Settings(BaseSettings):
     dispatcher_password: str = "dispatcher123"
     analyst_username: str = "analyst"
     analyst_password: str = "analyst123"
+
+    # Ключ можно задать через AUTH_SECRET; без настройки действует только до перезапуска.
+    auth_secret: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
+    auth_token_ttl_s: int = Field(28800, gt=0)
 
 
 settings = Settings()

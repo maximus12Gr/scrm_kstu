@@ -1,8 +1,6 @@
-first = generate_traffic(network, scenario)
-second = generate_traffic(network, scenario)
+"""Vehicle behavior is implemented by :class:`TrafficSimulation`.
 
-assert first == second
-
-print("Количество машин:", len(first))
-print("Первые 5 машин:", first[:5])
-print("Воспроизводимость подтверждена")
+This module is kept as the public home for vehicle-related helpers as the model
+grows. Reproducibility checks belong in the automated test suite, not at import
+time; importing this module must not start a simulation or require globals.
+"""

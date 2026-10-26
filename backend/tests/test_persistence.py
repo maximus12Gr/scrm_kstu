@@ -27,6 +27,7 @@ import json, time
 from fastapi.testclient import TestClient
 from app.main import app
 with TestClient(app) as client:
+    assert client.post('/api/auth/login', json={'username':'admin','password':'admin123'}).status_code == 200
     started = client.post('/api/simulation/start', json={'scenario':'S2','seed':77,'speed':10})
     assert started.status_code == 200, started.text
     run_id = started.json()['run']['id']
@@ -41,6 +42,7 @@ import json
 from fastapi.testclient import TestClient
 from app.main import app
 with TestClient(app) as client:
+    assert client.post('/api/auth/login', json={'username':'admin','password':'admin123'}).status_code == 200
     runs = client.get('/api/runs').json()
     run = runs[0]
     states = client.get(f"/api/runs/{run['id']}/states").json()
@@ -72,6 +74,7 @@ from app.db import SessionLocal
 from app.main import app
 from app.network_loader import load_network_file
 with TestClient(app) as client:
+    assert client.post('/api/auth/login', json={'username':'admin','password':'admin123'}).status_code == 200
     original = client.get('/api/network').json()['id']
     run_id = client.post('/api/simulation/start', json={}).json()['run']['id']
     client.post('/api/simulation/reset')

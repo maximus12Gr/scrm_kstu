@@ -22,10 +22,23 @@ def empty_engine(network, scenario="S1"):
     return TrafficEngine(network, scenario, 42)
 
 
+def set_engine_time(engine, time_s):
+    engine.time = time_s
+    elapsed = time_s % engine.cycle
+    durations = (engine.green, engine.yellow, engine.all_red) * 2
+    phase = 0
+    while phase < len(durations) - 1 and elapsed >= durations[phase] - 1e-9:
+        elapsed -= durations[phase]
+        phase += 1
+    for clock in engine._signal_clocks.values():
+        clock.phase = phase
+        clock.elapsed = elapsed
+
+
 @pytest.mark.parametrize("time_s", [41, 44, 45, 86, 89])
 def test_car_cannot_cross_on_yellow_or_red(network, time_s):
     engine = empty_engine(network)
-    engine.time = time_s
+    set_engine_time(engine, time_s)
     road = engine.roads["N1-I1"]
     car = _Vehicle(1, road.id, pos=road.length - 1, v=road.vmax, next_road="I1-I4")
     engine.on_road[road.id] = [car]
@@ -170,3 +183,68 @@ def test_reject_invalid_step(network, step):
 
 def test_factory_connects_the_traffic_model(network):
     assert isinstance(create_engine(network, "S1", 42, "fixed"), TrafficEngine)
+
+
+def test_adaptive_signal_bounds_and_demand_adjustment(network):
+    network = copy.deepcopy(network)
+    network["scenarios"]["S1"]["entry_rates_veh_h"] = {}
+    network["pedestrian_defaults"] = {"enabled": False}
+    engine = TrafficEngine(network, "S1", 42, "adaptive")
+    assert engine.signal("I5")["mode"] == "adaptive"
+    assert 15 <= engine.signal("I5")["green_s"] <= 60
+
+    north_road = engine.roads["I2-I5"]
+    south_road = engine.roads["I8-I5"]
+    engine.on_road[north_road.id] = [
+        _Vehicle(i, north_road.id, stopped=True, stopped_since=0.0) for i in range(1, 5)
+    ]
+    engine.on_road[south_road.id] = [_Vehicle(5, south_road.id, stopped=True, stopped_since=0.0)]
+    engine.time = 30
+    engine._signal_clocks["I5"].phase = 5
+    engine._signal_clocks["I5"].elapsed = 1
+    engine._advance_signal_clocks(0)
+    assert engine.signal("I5")["phase"] == "NS"
+    assert engine.signal("I5")["green_s"] > 37.5
+
+    engine.set_green_bounds(20, 30)
+    assert 20 <= engine.signal("I5")["green_s"] <= 30
+    assert engine.signal("I5")["ns_green_s"] <= 30
+
+
+def test_state_contains_per_intersection_queue_wait_speed_and_spillback_metrics(network):
+    network = copy.deepcopy(network)
+    network["scenarios"]["S1"]["entry_rates_veh_h"] = {}
+    network["pedestrian_defaults"] = {"enabled": False}
+    engine = TrafficEngine(network, "S1", 42, "adaptive")
+    road = engine.roads["I2-I5"]
+    engine.on_road[road.id] = [
+        _Vehicle(1, road.id, v=0, stopped=True, stopped_since=0.0, wait_s=10)
+    ]
+    engine.time = 12
+    metrics = engine.get_state()["intersections"]["I5"]["NS"]
+    assert metrics == {
+        "queue": 1, "vehicles": 1, "avg_wait_s": 12.0, "avg_speed_kmh": 0.0,
+        "downstream_occupancy": 0.0,
+    }
+
+
+def test_spillback_reduces_green_without_violating_minimum(network):
+    network = copy.deepcopy(network)
+    network["scenarios"]["S1"]["entry_rates_veh_h"] = {}
+    network["pedestrian_defaults"] = {"enabled": False}
+    clear = TrafficEngine(network, "S1", 42, "adaptive")
+    blocked = TrafficEngine(network, "S1", 42, "adaptive")
+    for engine in (clear, blocked):
+        north = engine.roads["I2-I5"]
+        east = engine.roads["I4-I5"]
+        engine.on_road[north.id] = [
+            _Vehicle(i, north.id, stopped=True, stopped_since=0.0) for i in range(1, 11)
+        ]
+        engine.on_road[east.id] = [_Vehicle(11, east.id, stopped=True, stopped_since=0.0)]
+    downstream = blocked.roads["I5-I8"]
+    downstream.capacity = 1
+    blocked.on_road[downstream.id] = [_Vehicle(12, downstream.id)]
+    regular_green = clear._green_duration("I5", "NS")
+    spillback_green = blocked._green_duration("I5", "NS")
+    assert blocked._downstream_occupancy("I5", "NS") > 0.8
+    assert 15 <= spillback_green < regular_green <= 60

@@ -51,7 +51,18 @@ class _Vehicle:
     entered_at: float = 0.0
     stops: int = 0
     stopped: bool = False
+    stopped_since: float | None = None
+    wait_s: float = 0.0
     next_road: str | None = None
+
+
+@dataclass
+class _SignalClock:
+    phase: int = 0
+    elapsed: float = 0.0
+    green_s: float = 41.0
+    ns_green_s: float = 41.0
+    ew_green_s: float = 41.0
 
 
 @dataclass
@@ -76,8 +87,8 @@ def _heading(x0: float, y0: float, x1: float, y1: float) -> str:
 
 class TrafficEngine:
     def __init__(self, network: dict, scenario: str, seed: int, mode: str = "fixed"):
-        if mode != "fixed":
-            raise ValueError("На этапе 20 % доступен только фиксированный режим")
+        if mode not in ("fixed", "adaptive"):
+            raise ValueError("Доступные режимы светофора: fixed, adaptive")
         if scenario not in network["scenarios"]:
             raise ValueError(f"Неизвестный сценарий {scenario}")
         self.mode = mode
@@ -92,9 +103,18 @@ class TrafficEngine:
         self.yellow = float(sig["yellow_s"])
         self.all_red = float(sig["all_red_s"])
         self.cycle = 2 * (self.green + self.yellow + self.all_red)
+        self.min_green_s = float(sig.get("min_green_s", 15))
+        self.max_green_s = float(sig.get("max_green_s", 60))
+        if not 0 < self.min_green_s <= self.max_green_s:
+            raise ValueError("Некорректные пределы длительности зелёного сигнала")
 
         nodes = {node["id"]: node for node in network["nodes"]}
         self.intersections = [node["id"] for node in network["nodes"] if node["type"] == "intersection"]
+        self._signal_clocks = {
+            intersection: _SignalClock(
+                green_s=self.green, ns_green_s=self.green, ew_green_s=self.green
+            ) for intersection in self.intersections
+        }
         self.roads: dict[str, _Road] = {}
         for data in network["roads"]:
             a, b = nodes[data["from"]], nodes[data["to"]]
@@ -135,21 +155,120 @@ class TrafficEngine:
         self.total_stops = 0
         self.pedestrians = PedestrianModel(self.intersections, seed, network.get("pedestrian_defaults"))
         self._apply_events()
+        if mode == "adaptive":
+            for intersection, clock in self._signal_clocks.items():
+                clock.green_s = self._green_duration(intersection, "NS")
+                clock.ns_green_s = clock.green_s
 
     def signal(self, intersection: str) -> dict:
-        t = self.time % self.cycle
-        half = self.green + self.yellow + self.all_red
-        phase = "NS" if t < half else "EW"
-        tp = t if t < half else t - half
-        if tp < self.green:
-            light, remaining = "green", self.green - tp
-        elif tp < self.green + self.yellow:
-            light, remaining = "yellow", self.green + self.yellow - tp
+        clock = self._signal_clocks[intersection]
+        phase = clock.phase
+        if phase in (0, 3):
+            light, duration = "green", clock.green_s
+        elif phase in (1, 4):
+            light, duration = "yellow", self.yellow
         else:
-            light, remaining = "red", half - tp
-        ns, ew = (light, "red") if phase == "NS" else ("red", light)
-        return {"phase": phase, "ns": ns, "ew": ew, "mode": self.mode,
-                "remaining_s": round(remaining, 6), "lights": {"NS": ns, "EW": ew}}
+            light, duration = "red", self.all_red
+        if phase in (0, 1, 2):
+            ns, ew = light, "red"
+            direction = "NS"
+        elif phase in (3, 4, 5):
+            ns, ew = "red", light
+            direction = "EW"
+        return {
+            "phase": direction if light != "red" else "ALL_RED",
+            "ns": ns, "ew": ew, "mode": self.mode,
+            "remaining_s": round(max(0.0, duration - clock.elapsed), 6),
+            "green_s": round(clock.green_s, 1),
+            "ns_green_s": round(clock.ns_green_s, 1),
+            "ew_green_s": round(clock.ew_green_s, 1),
+            "lights": {"NS": ns, "EW": ew},
+        }
+
+    def signal_signature(self) -> tuple[tuple[str, str, str], ...]:
+        return tuple(
+            (intersection, state["ns"], state["ew"])
+            for intersection in self.intersections
+            for state in (self.signal(intersection),)
+        )
+
+    def _phase_duration(self, clock: _SignalClock) -> float:
+        if clock.phase in (0, 3):
+            return clock.green_s
+        return self.yellow if clock.phase in (1, 4) else self.all_red
+
+    def _direction_metrics(self, intersection: str, axis: str) -> tuple[int, float, float]:
+        approaches = [
+            road for road in self.roads.values()
+            if road.to == intersection and road.heading in (("N", "S") if axis == "NS" else ("E", "W"))
+        ]
+        stopped = [vehicle for road in approaches for vehicle in self.on_road[road.id] if vehicle.stopped]
+        total_wait = sum(
+            self.time - vehicle.stopped_since if vehicle.stopped_since is not None else vehicle.wait_s
+            for vehicle in stopped
+        )
+        demand = len(stopped) + total_wait / 30.0
+        return len(stopped), total_wait, demand
+
+    def _downstream_occupancy(self, intersection: str, axis: str) -> float:
+        downstream = [
+            road for road in self.roads.values()
+            if road.frm == intersection and road.heading in (("N", "S") if axis == "NS" else ("E", "W"))
+        ]
+        if not downstream:
+            return 0.0
+        return max(
+            (len(self.on_road[road.id]) + sum(t.to_road == road.id for t in self.transits.values()))
+            / road.capacity
+            for road in downstream if road.capacity > 0
+        ) if any(road.capacity > 0 for road in downstream) else 0.0
+
+    def _green_duration(self, intersection: str, axis: str) -> float:
+        if self.mode == "fixed":
+            return self.green
+        _, _, own_demand = self._direction_metrics(intersection, axis)
+        other_axis = "EW" if axis == "NS" else "NS"
+        _, _, other_demand = self._direction_metrics(intersection, other_axis)
+        total_demand = own_demand + other_demand
+        share = own_demand / total_demand if total_demand else 0.5
+        duration = self.min_green_s + (self.max_green_s - self.min_green_s) * share
+        if self._downstream_occupancy(intersection, axis) > 0.8:
+            duration = max(self.min_green_s, duration * 0.5)
+        return round(min(self.max_green_s, max(self.min_green_s, duration)), 1)
+
+    def _transition_signal(self, intersection: str, clock: _SignalClock) -> None:
+        clock.phase = (clock.phase + 1) % 6
+        if clock.phase in (0, 3):
+            axis = "NS" if clock.phase == 0 else "EW"
+            clock.green_s = self._green_duration(intersection, axis)
+            if axis == "NS":
+                clock.ns_green_s = clock.green_s
+            else:
+                clock.ew_green_s = clock.green_s
+
+    def _advance_signal_clocks(self, dt: float) -> None:
+        for intersection, clock in self._signal_clocks.items():
+            clock.elapsed += dt
+            while clock.elapsed >= self._phase_duration(clock) - 1e-9:
+                clock.elapsed = max(0.0, clock.elapsed - self._phase_duration(clock))
+                self._transition_signal(intersection, clock)
+
+    def set_green_bounds(self, minimum: float, maximum: float) -> None:
+        if not 0 < minimum <= maximum:
+            raise ValueError("Минимальное время зелёного должно быть положительным и не больше максимального.")
+        self.min_green_s, self.max_green_s = minimum, maximum
+        if self.mode == "adaptive":
+            for intersection, clock in self._signal_clocks.items():
+                if clock.phase in (0, 3):
+                    axis = "NS" if clock.phase == 0 else "EW"
+                    clock.green_s = self._green_duration(intersection, axis)
+                    if axis == "NS":
+                        clock.ns_green_s = clock.green_s
+                    else:
+                        clock.ew_green_s = clock.green_s
+                    if clock.elapsed >= clock.green_s - 1e-9:
+                        clock.elapsed = 0.0
+                        self._transition_signal(intersection, clock)
 
     def _light_for(self, intersection: str, heading: str) -> str:
         signal = self.signal(intersection)
@@ -261,11 +380,15 @@ class TrafficEngine:
                 speed = min(speed, max(0.0, (position - vehicle.pos) / dt))
                 vehicle.pos = position
                 vehicle.v = speed
-                if speed < 0.1 and not vehicle.stopped:
+                if speed < 0.1:
+                    if not vehicle.stopped:
+                        vehicle.stops += 1
+                        vehicle.stopped_since = self.time
+                    vehicle.wait_s += dt
                     vehicle.stopped = True
-                    vehicle.stops += 1
-                elif speed >= 0.1:
+                else:
                     vehicle.stopped = False
+                    vehicle.stopped_since = None
 
                 leader_pos = vehicle.pos
                 if vehicle.pos >= road.length:
@@ -295,21 +418,23 @@ class TrafficEngine:
                 del self.transits[intersection]
         self.pedestrians.finish_step(self.time)
         self._apply_events()
+        self._advance_signal_clocks(dt)
 
     def step(self, dt: float) -> None:
         if not isinstance(dt, (int, float)) or isinstance(dt, bool) or not math.isfinite(dt) or dt <= 0:
             raise ValueError("Шаг моделирования должен быть положительным конечным числом")
         target = round(min(self.duration, self.time + dt), 9)
         while self.time < target - 1e-9:
-            # Split at signal and event boundaries to preserve clearance times.
-            phase_times = (self.green, self.green + self.yellow,
-                           self.green + self.yellow + self.all_red,
-                           self.cycle - self.yellow - self.all_red,
-                           self.cycle - self.all_red, self.cycle)
-            cycle_start = self.time - self.time % self.cycle
-            boundaries = [cycle_start + point for point in phase_times if cycle_start + point > self.time + 1e-9]
-            boundaries += [point for point in self._event_boundaries if point > self.time + 1e-9]
-            delta = round(min(MAX_STEP_S, target - self.time, min(boundaries, default=target) - self.time), 9)
+            phase_remaining = min(
+                self._phase_duration(clock) - clock.elapsed for clock in self._signal_clocks.values()
+            )
+            event_remaining = min(
+                (point - self.time for point in self._event_boundaries if point > self.time + 1e-9),
+                default=target - self.time,
+            )
+            delta = round(min(MAX_STEP_S, target - self.time, phase_remaining, event_remaining), 9)
+            if delta <= 0:
+                raise RuntimeError("Сигнальная фаза не может продвинуться")
             self._advance(delta)
 
     @property
@@ -351,11 +476,39 @@ class TrafficEngine:
             }
             for road_id, queue in self.on_road.items()
         }
+        intersection_metrics = {}
+        for intersection in self.intersections:
+            directions = {}
+            for axis in ("NS", "EW"):
+                headings = ("N", "S") if axis == "NS" else ("E", "W")
+                approaches = [
+                    road for road in self.roads.values()
+                    if road.to == intersection and road.heading in headings
+                ]
+                vehicles_on_approach = [
+                    vehicle for road in approaches for vehicle in self.on_road[road.id]
+                ]
+                waiting = [vehicle for vehicle in vehicles_on_approach if vehicle.stopped]
+                wait_seconds = [
+                    self.time - vehicle.stopped_since if vehicle.stopped_since is not None else vehicle.wait_s
+                    for vehicle in waiting
+                ]
+                directions[axis] = {
+                    "queue": len(waiting),
+                    "vehicles": len(vehicles_on_approach),
+                    "avg_wait_s": round(sum(wait_seconds) / len(wait_seconds), 1) if wait_seconds else 0.0,
+                    "avg_speed_kmh": round(
+                        sum(vehicle.v for vehicle in vehicles_on_approach) / len(vehicles_on_approach) * 3.6, 1
+                    ) if vehicles_on_approach else 0.0,
+                    "downstream_occupancy": round(self._downstream_occupancy(intersection, axis), 3),
+                }
+            intersection_metrics[intersection] = directions
         all_vehicles = self._vehicles()
         signals = {intersection: self.signal(intersection) for intersection in self.intersections}
         return {
             "time_s": round(self.time, 2),
             "signals": signals,
+            "intersections": intersection_metrics,
             **self.pedestrians.state(signals, self.time),
             "vehicles": vehicles,
             "roads": roads,
