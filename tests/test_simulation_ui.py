@@ -34,7 +34,7 @@ def test_controls_drive_model_and_save_run(live_page):
     page.wait_for_function("document.querySelectorAll('#network .car').length > 0")
     page.locator(".junction").nth(4).locator('circle').first.click()
     assert "Фиксированный" in page.locator("#details").inner_text()
-    assert page.locator(".traffic-signal-lamp.light-active").count() == 36
+    assert page.locator(".traffic-signal-lamp.light-active").count() == 18
     pause(page)
     frozen_time, frozen_positions = page.locator("#model-time").inner_text(), transforms(page)
     page.wait_for_timeout(800)
@@ -75,6 +75,11 @@ def test_pedestrians_wait_on_red_then_really_cross_and_freeze_on_pause(live_page
     page.locator("#sim-start").click()
     waiting = '.pedestrian[data-crosswalk-id="I5-N"]'
     page.wait_for_selector(waiting)
+    assert page.locator(".pedestrian-signal").count() == 0
+    assert page.locator(".pedestrian-head").count() == page.locator(".pedestrian").count()
+    assert page.locator(".pedestrian-body").count() == page.locator(".pedestrian").count()
+    assert all("rotate(" not in transform for transform in
+               page.locator(".pedestrian").evaluate_all("els => els.map(e => e.getAttribute('transform'))"))
     assert page.locator('.crosswalk[data-crosswalk-id="I5-N"]').get_attribute("data-signal") == "stop"
     assert page.locator(waiting + '[data-status="waiting"]').count() == 2
     red_positions = page.locator(waiting).evaluate_all("els => els.map(e => e.getAttribute('transform'))")
@@ -104,7 +109,7 @@ def assert_lamps_match_backend(page):
     signal = message["state"]["signals"]["I5"]
     active = page.locator('.traffic-signal-lamp.light-active[data-intersection="I5"]').evaluate_all(
         "els => els.map(e => [e.getAttribute('data-direction'), e.getAttribute('data-color')])")
-    assert sorted(active) == sorted([["NS", signal["ns"]]] * 2 + [["EW", signal["ew"]]] * 2)
+    assert sorted(active) == sorted([["NS", signal["ns"]], ["EW", signal["ew"]]])
     return signal
 
 

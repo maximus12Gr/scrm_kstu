@@ -9,17 +9,7 @@
   filter: drop-shadow(0 0 4px var(--lamp-color));
 }
 
-.pedestrian-signal .pedestrian-red.light-active {
-  stroke: #ffaaa0;
-  stroke-width: .8;
-  filter: drop-shadow(0 0 2px #ff554f);
-}
-
-.pedestrian-signal .pedestrian-green.light-active {
-  stroke: #adffce;
-  stroke-width: .8;
-  filter: drop-shadow(0 0 2px #3ee49a);
-}
+.traffic-signal-axis { paint-order: stroke; stroke: #f8fbf9; stroke-width: .5; }
 
 .crosswalk[data-signal="walk"] .zebra-stripe { fill: #fffdf0; }
 .pedestrian.is-waiting { opacity: .95; }

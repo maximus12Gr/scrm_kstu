@@ -94,3 +94,16 @@ class RunStateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     model_time_s: float
     state: dict
+
+
+class MetricPointOut(BaseModel):
+    time_s: float
+    queue_vehicles: float | None
+    avg_wait_s: float | None
+    avg_speed_kmh: float | None
+    throughput_veh_h: float | None
+
+
+class RunMetricsOut(BaseModel):
+    run: RunOut
+    points: list[MetricPointOut]

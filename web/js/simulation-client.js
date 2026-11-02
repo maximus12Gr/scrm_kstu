@@ -6,7 +6,7 @@
     completed: 'Завершён', stopped: 'Остановлен'};
   const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Зелёная волна'};
   let network, scenarios = [], latest, connected = false, busy = false, polling = false;
-  let currentUser = null;
+  let currentUser = null, sessionRevision = 0, runsRevision = 0;
   let selectedSpeed = 1, previousRun, previousStatus, revision = 0;
   let socket = null, lastStreamAt = 0, retryTimer = null;
   const events = [];
@@ -28,8 +28,16 @@
     return response.json();
   }
 
+  window.TrafficAnalytics.configure({request, onUnauthorized: () => {
+    setUser(null);
+    $('login-error').textContent = 'Сеанс завершён. Войдите снова.';
+  }});
+
   function setUser(user) {
+    sessionRevision++;
+    revision++;
     currentUser = user;
+    window.TrafficAnalytics.setUser(user);
     document.body.classList.toggle('auth-required', !user);
     $('login').hidden = Boolean(user);
     $('user-session').hidden = !user;
@@ -45,6 +53,10 @@
       connected = false;
       network = undefined;
       latest = undefined;
+      previousRun = undefined;
+      previousStatus = undefined;
+      $('runs-list').replaceChildren();
+      $('runs-message').textContent = '';
       if (socket) { socket.close(); socket = null; }
       controls();
     }
@@ -108,7 +120,7 @@
         metrics: live?.intersections?.[n.code]})),
       roads: network.roads.map(r => {
         const road = live?.roads[r.code], speeds = vehicleSpeeds.get(r.code) || [];
-        return {id: r.code, from: r.from_node, to: r.to_node, capacity: r.capacity_veh,
+        return {id: r.code, from: r.from_node, to: r.to_node, capacity: r.capacity_veh, length_m: r.length_m,
           queue: road?.stopped ?? 0, count: road?.vehicles ?? 0, status: road?.status || r.status,
           speed: road?.avg_speed_kmh ?? (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null)};
       }),
@@ -133,6 +145,7 @@
     }
     previousRun = message.run?.id; previousStatus = message.status;
     latest = message; selectedSpeed = message.speed;
+    window.TrafficAnalytics.updateState(message);
     connected = true;
     window.TrafficMap.setState(mapSnapshot(message));
     $('source').textContent = socket?.readyState === WebSocket.OPEN ? 'Сервер подключён · прямой эфир' : 'Сервер подключён · HTTP';
@@ -157,9 +170,16 @@
     const requestedAt = performance.now();
     try {
       if (!network) {
-        [network, scenarios] = await Promise.all([request('/api/network'), request('/api/scenarios')]);
+        const [loadedNetwork, loadedScenarios] = await Promise.all([request('/api/network'), request('/api/scenarios')]);
+        if (requestedRevision !== revision || !currentUser) return;
+        network = loadedNetwork;
+        scenarios = loadedScenarios;
         $('scenario').replaceChildren(...scenarios.map(s => new Option(s.name, s.code)));
+<<<<<<< HEAD
         $('compare-scenario').replaceChildren(...scenarios.map(s => new Option(s.name, s.code)));
+=======
+        window.TrafficAnalytics.setScenarios(scenarios);
+>>>>>>> afb8abd2728188b7e1f26d9ef5d38409e37a527e
       }
       const message = await request('/api/simulation/state');
       if (requestedRevision !== revision || lastStreamAt > requestedAt) return;
@@ -225,19 +245,29 @@
   }
 
   async function refreshRuns() {
+    if (!currentUser) return;
+    const session = sessionRevision, sequence = ++runsRevision;
     try {
       const runs = await request('/api/runs');
+      if (session !== sessionRevision || sequence !== runsRevision || !currentUser) return;
+      window.TrafficAnalytics.setRuns(runs);
       $('runs-message').textContent = runs.length ? `Последние запуски: ${runs.length}` : 'Сохранённых запусков пока нет.';
       $('runs-list').replaceChildren(...runs.map(run => {
         const tr = document.createElement('tr');
         const scenario = scenarios.find(s => s.code === run.scenario)?.name || run.scenario;
+<<<<<<< HEAD
         for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, MODES[run.mode] || run.mode,
           STATUS[run.status] || run.status,
+=======
+        const modes = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Согласованный'};
+        for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, modes[run.mode] || run.mode, STATUS[run.status] || run.status,
+>>>>>>> afb8abd2728188b7e1f26d9ef5d38409e37a527e
           clock(run.model_time_s), String(run.summary?.completed_trips ?? '—')]) {
           const td = document.createElement('td'); td.textContent = text; tr.append(td);
         }
         const td = document.createElement('td'), button = document.createElement('button');
         button.textContent = 'Посмотреть'; button.setAttribute('aria-label', `Результат запуска ${run.id}`);
+<<<<<<< HEAD
         button.addEventListener('click', async () => {
           try {
             const saved = await request(`/api/runs/${run.id}`);
@@ -256,10 +286,20 @@
               `Статус: ${STATUS[saved.status]} · время модели: ${clock(saved.model_time_s)}\n` +
               `Режим: ${MODES[saved.mode] || saved.mode}\n\n${summary}`;
           } catch (error) { $('runs-message').textContent = error.message; }
+=======
+        button.addEventListener('click', () => {
+          window.TrafficAnalytics.selectRun(run.id);
+          $('analytics-run').focus();
+          $('analytics-run').scrollIntoView({block: 'nearest'});
+>>>>>>> afb8abd2728188b7e1f26d9ef5d38409e37a527e
         });
         td.append(button); tr.append(td); return tr;
       }));
-    } catch (error) { $('runs-message').textContent = `Не удалось загрузить историю: ${error.message}`; }
+      window.TrafficAnalytics.refresh();
+    } catch (error) {
+      if (session !== sessionRevision || sequence !== runsRevision || !currentUser) return;
+      $('runs-message').textContent = `Не удалось загрузить историю: ${error.message}`;
+    }
   }
 
   async function compareRuns() {
