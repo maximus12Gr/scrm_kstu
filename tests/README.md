@@ -4,6 +4,7 @@
 
 | Файл | Что добавлено и проверяется |
 |---|---|
+| [test_analytics_ui.py](test_analytics_ui.py) | FR-18: графики настоящего запуска, пауза, перезагрузка, выбор истории, адаптивный режим, аналитик и восстановление после ошибки |
 | [test_map_ui.py](test_map_ui.py) | Карта, 18 автомобильных светофоров, отсутствие маленьких пешеходных сигналов, карточки, клавиатура, масштаб и настройки |
 | [test_simulation_ui.py](test_simulation_ui.py) | Управление запуском, сохранённая история, отключение связи, ожидание и переход людей, совпадение ламп с API |
 | [test_live_contract.py](test_live_contract.py) | Одна и та же машина прослеживается через команды страницы, API, WebSocket и SVG; остановка на красный, въезд на зелёный и неподвижная пауза |
@@ -14,7 +15,7 @@
 Из корня репозитория после установки Playwright и браузера:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_map_ui.py tests/test_simulation_ui.py tests/test_live_contract.py -q
+.\.venv\Scripts\python.exe -m pytest tests/test_map_ui.py tests/test_simulation_ui.py tests/test_live_contract.py tests/test_analytics_ui.py -q
 ```
 
 Подробная установка приведена в [инструкции запуска](../docs/run.md).

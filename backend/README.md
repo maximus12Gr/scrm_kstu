@@ -50,6 +50,7 @@ $env:DATABASE_URL = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
 | GET | `/api/runs` | История запусков |
 | GET | `/api/runs/{id}/network` | Версия сети выбранного запуска |
 | GET | `/api/runs/{id}/states` | Снимки состояния запуска |
+| GET | `/api/runs/{id}/metrics` | Полный компактный ряд четырёх показателей FR-18 и метаданные запуска |
 | GET | `/api/settings/signals` | Текущие границы зелёного сигнала |
 | PUT | `/api/settings/signals` | Изменить границы (только администратор) |
 | WS | `/ws/state` | Текущий поток машин, сигналов и пешеходов |
