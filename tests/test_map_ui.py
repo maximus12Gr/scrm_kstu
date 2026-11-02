@@ -27,14 +27,18 @@ def test_map_loads_real_network_and_three_lamp_lights(live_page):
     network = page.request.get("/api/network").json()
     assert len([node for node in network["nodes"] if node["type"] == "intersection"]) == 9
     assert page.locator(".junction").count() == 9
-    assert page.locator(".traffic-signal").count() == 36
-    assert page.locator(".traffic-signal-lamp").count() == 108
-    assert page.locator(".traffic-signal-lamp.light-active").count() == 36
+    assert page.locator(".traffic-signal").count() == 18
+    assert page.locator(".traffic-signal-lamp").count() == 54
+    assert page.locator(".traffic-signal-lamp.light-active").count() == 18
+    assert page.locator(".pedestrian-signal").count() == 0
     assert page.locator(".crosswalk").count() == 36
     assert page.locator(".zebra-stripe").count() > 36
     assert page.locator("#network .car").count() == 0
     assert page.locator("#network .pedestrian").count() == 0
     assert page.locator("#source").get_attribute("data-connected") == "true"
+    for junction in ("I1", "I5", "I9"):
+        assert sorted(page.locator(f'.traffic-signal[data-intersection="{junction}"]').evaluate_all(
+            "els => els.map(e => e.dataset.direction)")) == ["EW", "NS"]
 
 
 def test_click_opens_card_while_model_updates(live_page):

@@ -87,22 +87,16 @@
     }
     for (const node of inner) {
       const g = el('g', {class: 'junction', tabindex: 0, role: 'button', 'aria-label': `Перекрёсток ${node.id}`});
-      const ring = el('circle', {cx: node.x, cy: node.y, r: 22, fill: '#465562', stroke: '#e4ebee', 'stroke-width': 3});
-      const dot = el('circle', {cx: node.x, cy: node.y, r: 9, fill: COLORS.gray, stroke: '#ffffff', 'stroke-width': 2});
-      const label = el('text', {x: node.x, y: node.y - 80, 'text-anchor': 'middle', fill: '#18364b', 'font-size': 18, 'font-weight': 700, class: 'jlabel'}, node.id);
+      const ring = el('circle', {cx: node.x, cy: node.y, r: 22, fill: 'transparent', stroke: 'transparent', 'stroke-width': 2});
+      const dot = el('circle', {cx: node.x + 80, cy: node.y - 108, r: 4, fill: COLORS.gray, stroke: '#ffffff', 'stroke-width': 1});
+      const label = el('text', {x: node.x + 90, y: node.y - 102, fill: '#18364b', 'font-size': 18, 'font-weight': 700, class: 'jlabel'}, node.id);
       g.append(ring, dot, label);
-      const signals = el('g', {class: 'traffic-signals'});
-      const ns = el('circle', {cx: node.x, cy: node.y - 15, r: 3, fill: '#dc6363', class: 'signal-ns'});
-      const ew = el('circle', {cx: node.x + 15, cy: node.y, r: 3, fill: '#dc6363', class: 'signal-ew'});
-      signals.append(ns, ew, el('title', {}, 'Сверху: Север–Юг. Справа: Восток–Запад.'));
-      signals.style.display = 'none'; // Полные трёхсекционные светофоры рисует TrafficScene.
-      g.append(signals);
       g.append(el('rect', {x: node.x - 28, y: node.y - 92, width: 56, height: 120,
         fill: 'transparent', 'pointer-events': 'all', class: 'junction-hit-area'}));
       g.addEventListener('click', () => select(node.id));
       g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(node.id); } });
       junctions.append(g);
-      junctionEls.set(node.id, {g, ring, dot, label, ns, ew});
+      junctionEls.set(node.id, {g, ring, dot, label});
     }
     carLayer = cars; carEls.clear();
     svg.replaceChildren(bg, roads, junctions, cars);
@@ -136,6 +130,16 @@
     const dx = 3 * u ** 2 * (c1.x - a.x) + 6 * u * t * (c2.x - c1.x) + 3 * t ** 2 * (b.x - c2.x);
     const dy = 3 * u ** 2 * (c1.y - a.y) + 6 * u * t * (c2.y - c1.y) + 3 * t ** 2 * (b.y - c2.y);
     return {x, y, angle: Math.atan2(dy, dx) * 180 / Math.PI};
+  }
+
+  function carScale(road, points) {
+    const a = points.get(road.from), b = points.get(road.to);
+    const displayedLength = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)
+      - (a.boundary ? 0 : ROAD_END) - (b.boundary ? 0 : ROAD_END));
+    const pixelsPerMeter = displayedLength / (road.length_m || displayedLength);
+    // Пять метров кузова и два метра ширины; семиметровый интервал модели
+    // остаётся видимым зазором даже на коротком участке карты.
+    return {x: 5 * pixelsPerMeter / 24, y: 2 * pixelsPerMeter / 10};
   }
 
   function makeCar(id) {
@@ -178,10 +182,12 @@
     let visible = 0;
     for (const car of state.vehicles) {
       const pose = vehiclePose(car, roadsById, points);
+      const scaleRoad = car.junction ? roadsById.get(car.junction.to_road) : roadsById.get(car.roadId);
+      const scale = carScale(scaleRoad, points);
       if (pose.x >= 0 && pose.x <= W && pose.y >= 0 && pose.y <= H) visible++;
       let node = carEls.get(car.id);
       if (!node) { node = makeCar(car.id); carEls.set(car.id, node); carLayer.append(node); }
-      node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(.4)`);
+      node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(${scale.x} ${scale.y})`);
       node.dataset.vehicleId = car.id;
       node.dataset.road = car.roadId;
       node.dataset.location = car.junction ? 'junction' : 'road';
@@ -199,10 +205,8 @@
       const info = junctionInfo(node, points, carsOn);
       const e = junctionEls.get(node.id);
       e.dot.setAttribute('fill', COLORS[info.level]);
-      e.ring.setAttribute('stroke', selected === node.id ? '#008d85' : '#e4ebee');
+      e.ring.setAttribute('stroke', selected === node.id ? '#008d85' : 'transparent');
       e.label.style.display = $('show-labels').checked ? '' : 'none';
-      e.ns.setAttribute('fill', node.phase === 'NS_GREEN' ? '#4be4a2' : node.phase === 'NS_YELLOW' ? '#ffcc55' : '#ff6262');
-      e.ew.setAttribute('fill', node.phase === 'EW_GREEN' ? '#4be4a2' : node.phase === 'EW_YELLOW' ? '#ffcc55' : '#ff6262');
       if (sample && info.knownCapacity > 0) {
         const series = history.get(node.id) || [];
         series.push(info.totalQueue / info.knownCapacity);
