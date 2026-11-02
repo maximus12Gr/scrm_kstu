@@ -141,3 +141,44 @@ def test_chart_failure_keeps_data_and_recovers(live_page):
     page.unroute("**/api/runs/*/metrics")
     expect(page.locator("#analytics-message")).not_to_contain_text("Проверка восстановления")
     assert page.locator("#analytics-points tr").all_text_contents() == original
+
+
+def test_compare_three_modes_and_export_run_and_comparison_csv(live_page):
+    page = live_page
+    run_ids = []
+    for mode in ("fixed", "adaptive", "coordinated"):
+        run_id = start_run(page, mode=mode, seed=42)
+        page.wait_for_function(
+            """async runId => {
+              const response = await fetch(`/api/runs/${runId}/metrics`);
+              if (!response.ok) return false;
+              const points = (await response.json()).points;
+              return points.length >= 3 && points.at(-1).time_s >= 20;
+            }""",
+            arg=run_id,
+            timeout=20000,
+        )
+        run_ids.append(run_id)
+        page.locator("#sim-reset").click()
+        expect(page.locator("#simulation-status")).to_have_text("Готово к запуску")
+
+    page.locator('[data-page="analytics"]').click()
+    expect(page.locator("#comparison-group")).to_be_enabled()
+    expect(page.locator("#comparison-rows tr")).to_have_count(3)
+    expect(page.locator("#comparison-chart .comparison-mode-label")).to_have_count(3)
+    assert "seed 42" in page.locator("#comparison-message").inner_text()
+    assert all(f"№{run_id}" in page.locator("#comparison-rows").inner_text() for run_id in run_ids)
+
+    with page.expect_download() as download_info:
+        page.locator("#comparison-export").click()
+    comparison = download_info.value.path().read_bytes()
+    assert comparison.startswith(b"\xef\xbb\xbf")
+    assert b"\xd0\xa1\xd0\xbe\xd0\xb3\xd0\xbb\xd0\xb0\xd1\x81\xd0\xbe\xd0\xb2\xd0\xb0\xd0\xbd\xd0\xbd\xd1\x8b\xd0\xb9" in comparison
+
+    page.locator("#analytics-run").select_option(str(run_ids[-1]))
+    expect(page.locator("#analytics")).to_have_attribute("data-run-id", str(run_ids[-1]))
+    with page.expect_download() as download_info:
+        page.locator("#analytics-export").click()
+    run_csv = download_info.value.path().read_bytes()
+    assert run_csv.startswith(b"\xef\xbb\xbf")
+    assert b";" in run_csv

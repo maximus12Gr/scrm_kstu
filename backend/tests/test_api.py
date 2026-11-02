@@ -136,7 +136,9 @@ def test_full_lifecycle(client):
 def test_bad_requests(client):
     client.post("/api/simulation/reset")
     assert client.post("/api/simulation/start", json={"scenario": "S9"}).status_code == 400
-    assert client.post("/api/simulation/start", json={"mode": "coordinated"}).status_code == 200
+    coordinated = client.post("/api/simulation/start", json={"mode": "coordinated"})
+    assert coordinated.status_code == 200, coordinated.text
+    assert coordinated.json()["run"]["mode"] == "coordinated"
     client.post("/api/simulation/reset")
     assert client.post("/api/simulation/pause").status_code == 409
     assert client.get("/api/runs/999999").status_code == 404

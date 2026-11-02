@@ -1,8 +1,4 @@
-import csv
-import io
-
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,13 +11,6 @@ from app.schemas import NetworkOut, RunMetricsOut, RunOut, RunStateOut, SpeedReq
 from app.simulation.manager import SimulationError, manager
 
 router = APIRouter(prefix="/api", tags=["Моделирование"])
-
-MODE_NAMES = {
-    "fixed": "Фиксированный",
-    "adaptive": "Адаптивный",
-    "coordinated": "Зелёная волна",
-}
-
 
 def _call(coro):
     async def wrapper():
@@ -119,3 +108,17 @@ def run_states(
         .order_by(RunState.model_time_s)
         .limit(limit)
     ).all()
+
+
+@router.get("/runs/{run_id}/metrics", response_model=RunMetricsOut, summary="Графики показателей сохранённого запуска")
+def run_metrics(run_id: int, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    saved_run = db.get(SimulationRun, run_id)
+    if saved_run is None:
+        raise HTTPException(404, "Запуск не найден")
+    snapshots = db.execute(
+        select(RunState.model_time_s, RunState.state)
+        .where(RunState.run_id == run_id)
+        .order_by(RunState.model_time_s, RunState.id)
+        .execution_options(yield_per=100)
+    )
+    return {"run": saved_run, "points": metric_points(snapshots)}
