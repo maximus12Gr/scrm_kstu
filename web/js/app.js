@@ -13,7 +13,7 @@
     NS_GREEN: 'Север–Юг: зелёный', NS_YELLOW: 'Север–Юг: жёлтый',
     EW_GREEN: 'Восток–Запад: зелёный', EW_YELLOW: 'Восток–Запад: жёлтый', ALL_RED: 'Все красные'
   };
-  const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Согласованный',
+  const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Зелёная волна',
     manual: 'Ручной', fallback: 'Локальный план'};
   const LEVEL_TEXT = {green: 'Свободно', yellow: 'Умеренно', red: 'Затор', gray: 'Нет данных'};
   const HISTORY_LEN = 60, MAX_NOTES = 50;

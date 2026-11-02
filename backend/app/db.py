@@ -1,3 +1,4 @@
+'''Модуль для инициализации базы данных и предоставления сессий SQLAlchemy.'''
 from collections.abc import Iterator
 
 from pathlib import Path

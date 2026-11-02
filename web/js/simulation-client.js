@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const STATUS = {idle: 'Готово к запуску', running: 'Моделирование идёт', paused: 'Пауза',
     completed: 'Завершён', stopped: 'Остановлен'};
+  const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Зелёная волна'};
   let network, scenarios = [], latest, connected = false, busy = false, polling = false;
   let currentUser = null;
   let selectedSpeed = 1, previousRun, previousStatus, revision = 0;
@@ -66,6 +67,8 @@
     $('simulation-status').textContent = connected ? STATUS[status] : 'Нет связи с сервером';
     $('mode-description').textContent = $('mode').value === 'adaptive'
       ? 'Адаптивный режим · зелёный 15–60 с по спросу и заполненности'
+    : $('mode').value === 'coordinated'
+      ? 'Зелёная волна · последовательный зелёный на I1–I2–I3'
       : 'Фиксированный режим · цикл по расписанию';
   }
 
@@ -156,6 +159,7 @@
       if (!network) {
         [network, scenarios] = await Promise.all([request('/api/network'), request('/api/scenarios')]);
         $('scenario').replaceChildren(...scenarios.map(s => new Option(s.name, s.code)));
+        $('compare-scenario').replaceChildren(...scenarios.map(s => new Option(s.name, s.code)));
       }
       const message = await request('/api/simulation/state');
       if (requestedRevision !== revision || lastStreamAt > requestedAt) return;
@@ -227,7 +231,8 @@
       $('runs-list').replaceChildren(...runs.map(run => {
         const tr = document.createElement('tr');
         const scenario = scenarios.find(s => s.code === run.scenario)?.name || run.scenario;
-        for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, STATUS[run.status] || run.status,
+        for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, MODES[run.mode] || run.mode,
+          STATUS[run.status] || run.status,
           clock(run.model_time_s), String(run.summary?.completed_trips ?? '—')]) {
           const td = document.createElement('td'); td.textContent = text; tr.append(td);
         }
@@ -249,12 +254,58 @@
               : 'Запуск ещё не завершён.';
             $('run-details').textContent = `Запуск №${saved.id} · ${scenario}\nSeed: ${saved.seed} · версия сети: ${saved.network_id}\n` +
               `Статус: ${STATUS[saved.status]} · время модели: ${clock(saved.model_time_s)}\n` +
-              `Режим: ${saved.mode === 'adaptive' ? 'адаптивный' : 'фиксированный'}\n\n${summary}`;
+              `Режим: ${MODES[saved.mode] || saved.mode}\n\n${summary}`;
           } catch (error) { $('runs-message').textContent = error.message; }
         });
         td.append(button); tr.append(td); return tr;
       }));
     } catch (error) { $('runs-message').textContent = `Не удалось загрузить историю: ${error.message}`; }
+  }
+
+  async function compareRuns() {
+    const scenario = $('compare-scenario').value;
+    const seed = Number($('compare-seed').value);
+    if (!Number.isInteger(seed) || seed < 0) {
+      $('comparison-message').textContent = 'Seed должен быть неотрицательным целым числом.';
+      return;
+    }
+    try {
+      const rows = await request(`/api/comparisons?scenario=${encodeURIComponent(scenario)}&seed=${seed}`);
+      $('comparison-message').textContent = rows.length
+        ? `Найдено запусков: ${rows.length}. Для полного сравнения нужны три режима с одинаковым seed.`
+        : 'Запусков для этой ситуации и seed пока нет.';
+      $('comparison-list').replaceChildren(...rows.map(row => {
+        const tr = document.createElement('tr');
+        for (const value of [row.mode_name, `№${row.run_id}`, row.completed_trips ?? '—',
+          row.throughput_veh_h ?? '—', row.avg_travel_time_s ?? '—', row.avg_stops_per_vehicle ?? '—']) {
+          const td = document.createElement('td'); td.textContent = String(value); tr.append(td);
+        }
+        return tr;
+      }));
+      const max = Math.max(1, ...rows.map(row => Number(row.throughput_veh_h) || 0));
+      const chart = $('comparison-chart');
+      chart.replaceChildren();
+      rows.forEach((row, index) => {
+        const value = Number(row.throughput_veh_h) || 0;
+        const x = 30 + index * 200, height = value / max * 120;
+        const bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        bar.setAttribute('x', x); bar.setAttribute('y', 145 - height);
+        bar.setAttribute('width', 110); bar.setAttribute('height', height);
+        bar.setAttribute('fill', '#008d85');
+        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        label.setAttribute('x', x); label.setAttribute('y', 165);
+        label.textContent = MODES[row.mode] || row.mode;
+        const number = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        number.setAttribute('x', x); number.setAttribute('y', 140 - height);
+        number.textContent = `${value} авто/ч`;
+        chart.append(bar, label, number);
+      });
+      const link = $('comparison-csv');
+      link.href = `/api/comparisons.csv?scenario=${encodeURIComponent(scenario)}&seed=${seed}`;
+      link.hidden = !rows.length;
+    } catch (error) {
+      $('comparison-message').textContent = `Не удалось сравнить запуски: ${error.message}`;
+    }
   }
 
   if (location.protocol === 'file:') {
@@ -311,6 +362,7 @@
   document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => command('speed', {speed: Number(b.dataset.speed)})));
   $('refresh-runs').addEventListener('click', refreshRuns);
   document.querySelector('[data-page="analytics"]').addEventListener('click', refreshRuns);
+  $('compare-runs').addEventListener('click', compareRuns);
   request('/api/auth/me').then(setUser).catch(error => {
     if (error.status !== 401) $('login-error').textContent = `Сервер авторизации недоступен: ${error.message}`;
   });

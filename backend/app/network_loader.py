@@ -1,4 +1,4 @@
-"""Load and validate the active network and legacy shared configuration."""
+"""Мы реальизовали загрузку и валидацию активной сети и устаревшей общей конфигурации."""
 
 import hashlib
 import json

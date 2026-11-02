@@ -1,3 +1,4 @@
+"""Серверная часть системы управления дорожным движением."""
 import logging
 from contextlib import asynccontextmanager
 

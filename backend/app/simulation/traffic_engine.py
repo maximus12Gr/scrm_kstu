@@ -1,9 +1,10 @@
-"""Deterministic single-lane traffic model for the first project milestone.
+"""Детерминированная модель движения по одной полосе для первого этапа проекта.
 
-Cars accelerate up to road limits and reserve room before entering the next
-road. Each junction conservatively admits one car for a two-second passage;
-turns and pedestrian crossings yield to movements already in progress.
-Wall-clock speed belongs to the manager, outside this model.
+Машины ускоряются до ограничений дороги и оставляют место перед въездом на 
+следующую дорогу. Каждый перекресток осторожно пропускает одну машину за 
+двухсекундный интервал; повороты и пешеходные переходы уступают движениям, 
+которые уже происходят. Реальное время зависит от менеджера, это за пределами 
+этой модели.
 """
 
 import math
@@ -87,8 +88,8 @@ def _heading(x0: float, y0: float, x1: float, y1: float) -> str:
 
 class TrafficEngine:
     def __init__(self, network: dict, scenario: str, seed: int, mode: str = "fixed"):
-        if mode not in ("fixed", "adaptive"):
-            raise ValueError("Доступные режимы светофора: fixed, adaptive")
+        if mode not in ("fixed", "adaptive", "coordinated"):
+            raise ValueError("Доступные режимы светофора: fixed, adaptive, coordinated")
         if scenario not in network["scenarios"]:
             raise ValueError(f"Неизвестный сценарий {scenario}")
         self.mode = mode
@@ -115,6 +116,17 @@ class TrafficEngine:
                 green_s=self.green, ns_green_s=self.green, ew_green_s=self.green
             ) for intersection in self.intersections
         }
+        # Координированный режим задаёт последовательные старты зелёного
+        # вдоль главной восточно-западной улицы I1-I2-I3.
+        if mode == "coordinated":
+            corridor = network.get("green_wave", {}).get("intersections", ["I1", "I2", "I3"])
+            travel_s = float(network.get("green_wave", {}).get("travel_time_s", 22.5))
+            for index, intersection in enumerate(corridor):
+                if intersection in self._signal_clocks:
+                    self._set_clock_cycle_position(
+                        self._signal_clocks[intersection],
+                        (-index * travel_s) % self.cycle,
+                    )
         self.roads: dict[str, _Road] = {}
         for data in network["roads"]:
             a, b = nodes[data["from"]], nodes[data["to"]]
@@ -159,6 +171,18 @@ class TrafficEngine:
             for intersection, clock in self._signal_clocks.items():
                 clock.green_s = self._green_duration(intersection, "NS")
                 clock.ns_green_s = clock.green_s
+
+    def _set_clock_cycle_position(self, clock: _SignalClock, position: float) -> None:
+        durations = (self.green, self.yellow, self.all_red) * 2
+        phase = 0
+        elapsed = position
+        for index, duration in enumerate(durations):
+            if elapsed < duration:
+                phase = index
+                break
+            elapsed -= duration
+        clock.phase = phase
+        clock.elapsed = elapsed
 
     def signal(self, intersection: str) -> dict:
         clock = self._signal_clocks[intersection]

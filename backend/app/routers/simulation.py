@@ -1,4 +1,8 @@
+import csv
+import io
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,6 +14,12 @@ from app.schemas import NetworkOut, RunOut, RunStateOut, SpeedRequest, StartRequ
 from app.simulation.manager import SimulationError, manager
 
 router = APIRouter(prefix="/api", tags=["Моделирование"])
+
+MODE_NAMES = {
+    "fixed": "Фиксированный",
+    "adaptive": "Адаптивный",
+    "coordinated": "Зелёная волна",
+}
 
 
 def _call(coro):
@@ -108,3 +118,60 @@ def run_states(
         .order_by(RunState.model_time_s)
         .limit(limit)
     ).all()
+
+
+def _comparison_rows(scenario: str, seed: int, db: Session) -> list[dict]:
+    runs = db.scalars(
+        select(SimulationRun)
+        .where(SimulationRun.scenario == scenario, SimulationRun.seed == seed)
+        .order_by(SimulationRun.id)
+    ).all()
+    rows = []
+    for run in runs:
+        summary = run.summary or {}
+        rows.append({
+            "run_id": run.id,
+            "scenario": run.scenario,
+            "seed": run.seed,
+            "mode": run.mode,
+            "mode_name": MODE_NAMES.get(run.mode, run.mode),
+            "status": run.status.value if hasattr(run.status, "value") else run.status,
+            "completed_trips": summary.get("completed_trips"),
+            "throughput_veh_h": summary.get("throughput_veh_h"),
+            "avg_travel_time_s": summary.get("avg_travel_time_s"),
+            "avg_stops_per_vehicle": summary.get("avg_stops_per_vehicle"),
+        })
+    return rows
+
+
+@router.get("/comparisons", summary="Сравнить сохранённые режимы для ситуации и seed")
+def comparisons(
+    scenario: str = Query("S1"),
+    seed: int = Query(42, ge=0),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _comparison_rows(scenario, seed, db)
+
+
+@router.get("/comparisons.csv", summary="Скачать сравнение режимов в CSV")
+def comparisons_csv(
+    scenario: str = Query("S1"),
+    seed: int = Query(42, ge=0),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = _comparison_rows(scenario, seed, db)
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=[
+        "run_id", "scenario", "seed", "mode", "mode_name", "status",
+        "completed_trips", "throughput_veh_h", "avg_travel_time_s",
+        "avg_stops_per_vehicle",
+    ])
+    writer.writeheader()
+    writer.writerows(rows)
+    return StreamingResponse(
+        iter([output.getvalue().encode("utf-8-sig")]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="comparison-{scenario}-{seed}.csv"'},
+    )
