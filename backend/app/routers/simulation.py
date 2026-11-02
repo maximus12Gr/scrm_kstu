@@ -12,7 +12,6 @@ from app.simulation.manager import SimulationError, manager
 
 router = APIRouter(prefix="/api", tags=["Моделирование"])
 
-
 def _call(coro):
     async def wrapper():
         try:

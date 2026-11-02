@@ -211,14 +211,20 @@ def test_adaptive_signal_bounds_and_demand_adjustment(network):
     assert engine.signal("I5")["ns_green_s"] <= 30
 
 
-def test_coordinated_signals_use_repeatable_travel_time_offsets(network):
+def test_coordinated_signals_use_repeatable_configured_offsets(network):
     network = copy.deepcopy(network)
     network["scenarios"]["S1"]["entry_rates_veh_h"] = {}
     network["pedestrian_defaults"] = {"enabled": False}
     first = TrafficEngine(network, "S1", 42, "coordinated")
     second = TrafficEngine(network, "S1", 42, "coordinated")
     assert first.signal("I1")["mode"] == "coordinated"
-    assert first.signal("I1")["phase"] != first.signal("I2")["phase"]
+    phase_lengths = (first.green, first.yellow, first.all_red) * 2
+    for index, intersection in enumerate(network["green_wave"]["intersections"]):
+        clock = first._signal_clocks[intersection]
+        position = sum(phase_lengths[:clock.phase]) + clock.elapsed
+        expected = (-index * network["green_wave"]["travel_time_s"]) % first.cycle
+        assert position == pytest.approx(expected)
+        assert clock.green_s == first.green
     assert {node: first.signal(node) for node in first.intersections} == {
         node: second.signal(node) for node in second.intersections
     }

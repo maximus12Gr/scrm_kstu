@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const STATUS = {idle: 'Готово к запуску', running: 'Моделирование идёт', paused: 'Пауза',
     completed: 'Завершён', stopped: 'Остановлен'};
+  const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Зелёная волна'};
   let network, scenarios = [], latest, connected = false, busy = false, polling = false;
   let currentUser = null, sessionRevision = 0, runsRevision = 0;
   let selectedSpeed = 1, previousRun, previousStatus, revision = 0;
@@ -79,7 +80,7 @@
     const descriptions = {
       fixed: 'Фиксированный режим · цикл по расписанию',
       adaptive: 'Адаптивный режим · зелёный по спросу и заполненности',
-      coordinated: 'Согласованный режим · зелёная волна по времени проезда'
+      coordinated: 'Согласованный режим · зелёная волна I1–I2–I3'
     };
     $('mode-description').textContent = descriptions[$('mode').value] || descriptions.fixed;
   }
@@ -251,8 +252,8 @@
       $('runs-list').replaceChildren(...runs.map(run => {
         const tr = document.createElement('tr');
         const scenario = scenarios.find(s => s.code === run.scenario)?.name || run.scenario;
-        const modes = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Согласованный'};
-        for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, modes[run.mode] || run.mode, STATUS[run.status] || run.status,
+        for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, MODES[run.mode] || run.mode,
+          STATUS[run.status] || run.status,
           clock(run.model_time_s), String(run.summary?.completed_trips ?? '—')]) {
           const td = document.createElement('td'); td.textContent = text; tr.append(td);
         }

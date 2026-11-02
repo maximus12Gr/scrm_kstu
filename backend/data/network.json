@@ -24,6 +24,11 @@
     "min_green_s": 15,
     "max_green_s": 60
   },
+  "green_wave": {
+    "intersections": ["I1", "I2", "I3"],
+    "travel_time_s": 22.5,
+    "direction": "EW"
+  },
   "nodes": [
     {
       "id": "I1",
