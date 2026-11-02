@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
   const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Согласованный'};
+  const MODE_KEYS = ['fixed', 'adaptive', 'coordinated'];
   const STATUS = {running: 'Идёт', paused: 'Пауза', stopped: 'Остановлен', completed: 'Завершён'};
   const METRICS = [
     {key: 'queue_vehicles', title: 'Длина очередей', unit: 'авто', color: '#008579',
@@ -17,6 +18,7 @@
   ];
   let request = null, onUnauthorized = () => {}, authenticated = false;
   let scenarios = [], runs = [], currentRun = null, selection = 'current';
+  let comparisonSelection = '', comparisonDisplayed = null, comparisonGeneration = 0;
   let displayed = null, generation = 0, pending = null, lastRequested = 0;
   const charts = new Map();
   const number = value => Number.isFinite(value)
@@ -133,6 +135,204 @@
     }
   }
 
+  function csvCell(value) {
+    let text = value == null ? '' : Number.isFinite(value)
+      ? value.toLocaleString('ru-RU', {useGrouping: false, maximumFractionDigits: 3})
+      : String(value);
+    if (/[;"\r\n]/.test(text)) text = `"${text.replaceAll('"', '""')}"`;
+    return text;
+  }
+
+  function downloadCsv(filename, rows) {
+    const contents = `\ufeff${rows.map(row => row.map(csvCell).join(';')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([contents], {type: 'text/csv;charset=utf-8'}));
+    const link = html('a');
+    link.href = url; link.download = filename;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function comparisonGroups() {
+    const groups = new Map();
+    for (const run of runs) {
+      if (!['completed', 'stopped'].includes(run.status) || !MODE_KEYS.includes(run.mode)) continue;
+      const key = `${run.network_id}|${run.scenario}|${run.seed}`;
+      if (!groups.has(key)) groups.set(key, {key, scenario: run.scenario, seed: run.seed,
+        networkId: run.network_id, runsByMode: new Map(), latestId: 0});
+      const group = groups.get(key);
+      if (!group.runsByMode.has(run.mode) || group.runsByMode.get(run.mode).id < run.id) {
+        group.runsByMode.set(run.mode, run);
+      }
+      group.latestId = Math.max(group.latestId, run.id);
+    }
+    return [...groups.values()].filter(group => MODE_KEYS.every(mode => group.runsByMode.has(mode)))
+      .sort((a, b) => b.latestId - a.latestId);
+  }
+
+  function rebuildComparisonOptions() {
+    const groups = comparisonGroups();
+    const previous = comparisonSelection;
+    if (!groups.some(group => group.key === comparisonSelection)) comparisonSelection = groups[0]?.key || '';
+    const select = $('comparison-group');
+    const options = groups.map(group => new Option(
+      `${scenarioName(group.scenario)} · seed ${group.seed} · сеть ${group.networkId}`,
+      group.key));
+    if (!options.length) options.push(new Option('Для сравнения сохраните три режима с одинаковой ситуацией и seed', ''));
+    select.replaceChildren(...options);
+    select.value = comparisonSelection;
+    select.disabled = !authenticated || !groups.length;
+    $('comparison-metric').disabled = !authenticated || !groups.length;
+    if (previous !== comparisonSelection) {
+      comparisonDisplayed = null;
+      renderComparison();
+    }
+  }
+
+  function average(points, key, horizon) {
+    let weighted = 0, duration = 0;
+    for (let index = 1; index < points.length; index++) {
+      const previous = points[index - 1], point = points[index];
+      if (point.time_s > horizon || point.time_s <= previous.time_s) continue;
+      const start = previous.time_s, end = Math.min(point.time_s, horizon);
+      if (end <= start) continue;
+      if (key === 'throughput_veh_h') {
+        if (Number.isFinite(point[key])) {
+          weighted += point[key] * (end - start);
+          duration += end - start;
+        }
+      } else if (Number.isFinite(previous[key]) && Number.isFinite(point[key])) {
+        const ratio = (end - start) / (point.time_s - start);
+        const endValue = previous[key] + (point[key] - previous[key]) * ratio;
+        weighted += (previous[key] + endValue) * (end - start) / 2;
+        duration += end - start;
+      }
+    }
+    return duration ? weighted / duration : null;
+  }
+
+  function completedTrips(points, horizon) {
+    let completed = 0, foundInterval = false;
+    for (let index = 1; index < points.length; index++) {
+      const previous = points[index - 1], point = points[index];
+      if (point.time_s > horizon) break;
+      if (!Number.isFinite(point.throughput_veh_h)) return null;
+      completed += point.throughput_veh_h * (point.time_s - previous.time_s) / 3600;
+      foundInterval = true;
+    }
+    return foundInterval ? Math.round(completed) : null;
+  }
+
+  function drawComparisonChart() {
+    const svg = $('comparison-chart');
+    const metric = $('comparison-metric').value;
+    const items = comparisonDisplayed?.rows || [];
+    const left = 72, right = 780, top = 40, bottom = 220;
+    const values = items.map(item => item.metrics[metric]).filter(Number.isFinite);
+    const maxValue = values.reduce((max, value) => Math.max(max, value), 0);
+    const roughStep = Math.max(maxValue, 1) / 4;
+    const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+    const step = [1, 2, 2.5, 5, 10].map(n => n * magnitude).find(n => n >= roughStep);
+    const maxY = step * 4;
+    const y = value => bottom - value / maxY * (bottom - top);
+    const nodes = [svgNode('title', {}, `Сравнение: ${METRICS.find(item => item.key === metric).title}`)];
+    for (let tick = 0; tick <= 4; tick++) {
+      const yy = y(tick * step);
+      nodes.push(svgNode('line', {x1: left, x2: right, y1: yy, y2: yy, class: 'chart-grid'}));
+      nodes.push(svgNode('text', {x: left - 10, y: yy + 4, 'text-anchor': 'end', class: 'chart-label'},
+        number(tick * step)));
+    }
+    const colors = {fixed: '#008579', adaptive: '#426cb0', coordinated: '#a76a1d'};
+    items.forEach((item, index) => {
+      const value = item.metrics[metric];
+      const center = left + (index + 0.5) * (right - left) / MODE_KEYS.length;
+      const barWidth = 100;
+      if (Number.isFinite(value)) {
+        nodes.push(svgNode('rect', {x: center - barWidth / 2, y: y(value), width: barWidth,
+          height: Math.max(0, bottom - y(value)), rx: 5, fill: colors[item.run.mode], class: 'comparison-bar'}));
+        nodes.push(svgNode('text', {x: center, y: y(value) - 8, 'text-anchor': 'middle', class: 'chart-label'},
+          number(value)));
+      } else {
+        nodes.push(svgNode('text', {x: center, y: bottom - 8, 'text-anchor': 'middle',
+          class: 'chart-empty'}, 'Нет данных'));
+      }
+      nodes.push(svgNode('text', {x: center, y: bottom + 22, 'text-anchor': 'middle',
+        class: 'chart-label comparison-mode-label'}, MODES[item.run.mode]));
+    });
+    if (!values.length) nodes.push(svgNode('text', {x: (left + right) / 2, y: (top + bottom) / 2,
+      'text-anchor': 'middle', class: 'chart-empty'}, 'Нет данных для выбранного показателя'));
+    svg.dataset.metric = metric;
+    svg.replaceChildren(...nodes);
+  }
+
+  function renderComparison() {
+    const rows = comparisonDisplayed?.rows || [];
+    $('comparison-rows').replaceChildren(...rows.map(item => {
+      const row = html('tr');
+      row.append(html('th', '', `${MODES[item.run.mode]} · №${item.run.id}`));
+      for (const metric of METRICS) row.append(html('td', '', number(item.metrics[metric.key])));
+      row.append(html('td', '', number(item.completedTrips)));
+      return row;
+    }));
+    $('comparison-export').disabled = !comparisonDisplayed || !rows.length;
+    $('comparison-caption').textContent = comparisonDisplayed
+      ? `Средние показатели до ${clock(comparisonDisplayed.horizon)} модельного времени`
+      : 'Средние показатели на общем интервале модельного времени';
+    drawComparisonChart();
+  }
+
+  async function refreshComparison() {
+    if (!visible() || !request || !comparisonSelection) return;
+    const group = comparisonGroups().find(item => item.key === comparisonSelection);
+    if (!group) return;
+    const token = ++comparisonGeneration;
+    $('comparison-message').textContent = 'Загружаем результаты трёх режимов…';
+    $('comparison-message').classList.remove('error');
+    try {
+      const results = await Promise.all(MODE_KEYS.map(mode =>
+        request(`/api/runs/${group.runsByMode.get(mode).id}/metrics`)));
+      if (token !== comparisonGeneration || !authenticated || comparisonSelection !== group.key) return;
+      const horizon = Math.min(...results.map(result => result.points.at(-1)?.time_s ?? 0));
+      const rows = results.map(result => ({
+        run: result.run,
+        metrics: Object.fromEntries(METRICS.map(metric =>
+          [metric.key, average(result.points, metric.key, horizon)])),
+        completedTrips: completedTrips(result.points, horizon)
+      }));
+      comparisonDisplayed = {group, horizon, rows};
+      renderComparison();
+      $('comparison-message').textContent = horizon > 0
+        ? `Одинаковые сеть, ситуация ${scenarioName(group.scenario)} и seed ${group.seed}. ` +
+          `Для честного сравнения использован общий интервал ${clock(horizon)} модельного времени.`
+        : 'В выбранных запусках пока недостаточно измерений для сравнения.';
+    } catch (error) {
+      if (token !== comparisonGeneration || !authenticated) return;
+      $('comparison-message').textContent = `Не удалось загрузить сравнение: ${error.message}`;
+      $('comparison-message').classList.add('error');
+    }
+  }
+
+  function exportRunCsv() {
+    if (!displayed) return;
+    const run = displayed.run;
+    const rows = [
+      ['Запуск', run.id, 'Ситуация', run.scenario, 'Seed', run.seed, 'Режим', MODES[run.mode] || run.mode],
+      ['Время модели, с', ...METRICS.map(metric => `${metric.title}, ${metric.unit}`)],
+      ...displayed.points.map(point => [point.time_s, ...METRICS.map(metric => point[metric.key])])
+    ];
+    downloadCsv(`run-${run.id}-metrics.csv`, rows);
+  }
+
+  function exportComparisonCsv() {
+    if (!comparisonDisplayed) return;
+    const {group, horizon, rows} = comparisonDisplayed;
+    downloadCsv(`comparison-${group.scenario}-seed-${group.seed}.csv`, [
+      ['Ситуация', group.scenario, 'Seed', group.seed, 'Общий интервал, с', horizon],
+      ['Режим', 'Запуск', ...METRICS.map(metric => `${metric.title}, ${metric.unit}`), 'Завершили путь, авто'],
+      ...rows.map(item => [MODES[item.run.mode], item.run.id,
+        ...METRICS.map(metric => item.metrics[metric.key]), item.completedTrips])
+    ]);
+  }
+
   function renderSummary(run) {
     const fields = {completed_trips: 'Завершили путь, авто', throughput_veh_h: 'Пропускная способность за весь запуск, авто/ч',
       avg_travel_time_s: 'Среднее время поездки, с', avg_stops_per_vehicle: 'Среднее число остановок',
@@ -154,6 +354,7 @@
     $('analytics').dataset.runId = displayed ? String(displayed.run.id) : '';
     for (const metric of METRICS) drawChart(metric, points);
     renderTable();
+    $('analytics-export').disabled = !displayed || !displayed.points.length;
     if (!displayed) {
       $('analytics-run-title').textContent = 'Показатели дорожного движения';
       $('analytics-run-meta').textContent = 'Выберите сохранённый запуск или запустите моделирование.';
@@ -240,13 +441,27 @@
 
   $('analytics-run').addEventListener('change', event => choose(event.target.value));
   $('analytics-current').addEventListener('click', () => choose('current'));
+  $('analytics-export').addEventListener('click', exportRunCsv);
+  $('comparison-export').addEventListener('click', exportComparisonCsv);
+  $('comparison-group').addEventListener('change', event => {
+    comparisonSelection = event.target.value;
+    comparisonDisplayed = null;
+    renderComparison();
+    refreshComparison();
+  });
+  $('comparison-metric').addEventListener('change', drawComparisonChart);
   $('analytics-data').addEventListener('toggle', renderTable);
   document.querySelector('[data-page="analytics"]').addEventListener('click', () => {
-    render(); refresh(true);
+    render(); refresh(true); refreshComparison();
   });
   document.addEventListener('visibilitychange', () => { if (visible()) refresh(true); });
   window.addEventListener('online', () => refresh(true));
-  new ResizeObserver(() => { if (visible()) for (const metric of METRICS) drawChart(metric, displayed?.points || []); })
+  new ResizeObserver(() => {
+  if (visible()) {
+    for (const metric of METRICS) drawChart(metric, displayed?.points || []);
+    drawComparisonChart();
+  }
+  })
     .observe($('analytics-charts'));
   setInterval(refresh, 1000);
 
@@ -255,13 +470,15 @@
     setUser(user) {
       authenticated = Boolean(user);
       selection = 'current'; currentRun = null; runs = []; scenarios = [];
+      comparisonSelection = ''; comparisonDisplayed = null; comparisonGeneration++;
       invalidate(); rebuildOptions();
+      rebuildComparisonOptions();
       $('analytics-message').textContent = '';
       $('analytics-message').classList.remove('error');
       $('analytics-charts').setAttribute('aria-busy', 'false');
     },
     setScenarios(items) { scenarios = items; rebuildOptions(); },
-    setRuns(items) { runs = items; rebuildOptions(); },
+    setRuns(items) { runs = items; rebuildOptions(); rebuildComparisonOptions(); refreshComparison(); },
     updateState(message) {
       const changed = currentRun?.id !== message.run?.id;
       currentRun = message.run ? {...message.run, status: message.status} : null;

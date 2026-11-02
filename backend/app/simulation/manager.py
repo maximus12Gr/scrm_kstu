@@ -19,7 +19,7 @@ from app.simulation.traffic_engine import TrafficEngine
 log = logging.getLogger(__name__)
 
 ALLOWED_SPEEDS = (1, 5, 10)
-ALLOWED_MODES = ("fixed", "adaptive")
+ALLOWED_MODES = ("fixed", "adaptive", "coordinated")
 # Сколько модельных секунд максимум догоняем за один такт (защита от «зависания»)
 MAX_CATCHUP_S = 5.0
 
