@@ -1,3 +1,4 @@
+"""Модели базы данных для пользователей, дорожной сети и запусков моделирования."""
 import enum
 from datetime import datetime, timezone
 

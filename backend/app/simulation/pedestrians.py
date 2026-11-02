@@ -1,4 +1,5 @@
-"""Seeded pedestrian queues and crossings, driven by model time and signals."""
+"""Очереди и переходы для пешеходов с заданными точками старта,
+ управляемые временем модели и сигналами."""
 
 import math
 import random
@@ -25,11 +26,13 @@ class Pedestrian:
 
 
 class PedestrianModel:
-    """Four pedestrian crossings per node with independent arrival streams.
+    """Четыре пешеходных перехода на каждом узле с независимыми потоками пешеходов.
 
-    Pedestrians cross the E/W arms while NS traffic is green, and the N/S
-    arms while EW traffic is green. Late arrivals wait for the next green:
-    nobody starts without enough time to finish before the clearance buffer.
+Пешеходы переходят восточные/западные направления, 
+когда горит зелёный для движения с севера на юг, и северные/южные направления,
+ когда зелёный для движения с востока на запад. Поздние приходящие ждут 
+ следующего зелёного: никто не начинает переход без достаточного времени,
+   чтобы закончить до окончания зелёного.
     """
 
     def __init__(self, intersections: list[str], seed: int, config: dict | None = None):
