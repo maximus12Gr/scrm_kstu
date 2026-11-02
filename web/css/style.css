@@ -121,6 +121,7 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 #analytics .runs-head{margin-top:18px}#analytics .runs-head h3{font-size:19px}
 .comparison{margin:28px 0;padding:20px}.comparison .runs-head{margin-top:0}
 .comparison-chart{display:block;width:100%;height:auto;max-height:300px;margin:12px 0 20px;overflow:visible}
+.comparison-chart-scroll{max-width:100%;overflow-x:auto}.comparison-chart-scroll:focus-visible{outline:3px solid #67bcb4;outline-offset:3px}
 .comparison-bar{opacity:.9}.comparison-table{margin-top:8px}
 #comparison-message{min-height:20px;font-size:12px;color:#627783}
 @media(max-width:900px){.analytics-grid{grid-template-columns:1fr}.metric-chart-help{min-height:0}}
