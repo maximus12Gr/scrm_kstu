@@ -76,9 +76,12 @@
     });
     $('refresh-runs').disabled = locked || !currentUser;
     $('simulation-status').textContent = connected ? STATUS[status] : 'Нет связи с сервером';
-    $('mode-description').textContent = $('mode').value === 'adaptive'
-      ? 'Адаптивный режим · зелёный 15–60 с по спросу и заполненности'
-      : 'Фиксированный режим · цикл по расписанию';
+    const descriptions = {
+      fixed: 'Фиксированный режим · цикл по расписанию',
+      adaptive: 'Адаптивный режим · зелёный по спросу и заполненности',
+      coordinated: 'Согласованный режим · зелёная волна по времени проезда'
+    };
+    $('mode-description').textContent = descriptions[$('mode').value] || descriptions.fixed;
   }
 
   async function loadSignalSettings() {
@@ -241,7 +244,7 @@
     if (!currentUser) return;
     const session = sessionRevision, sequence = ++runsRevision;
     try {
-      const runs = await request('/api/runs');
+      const runs = await request('/api/runs?limit=500');
       if (session !== sessionRevision || sequence !== runsRevision || !currentUser) return;
       window.TrafficAnalytics.setRuns(runs);
       $('runs-message').textContent = runs.length ? `Последние запуски: ${runs.length}` : 'Сохранённых запусков пока нет.';

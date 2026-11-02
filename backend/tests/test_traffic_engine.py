@@ -211,6 +211,23 @@ def test_adaptive_signal_bounds_and_demand_adjustment(network):
     assert engine.signal("I5")["ns_green_s"] <= 30
 
 
+def test_coordinated_signals_use_repeatable_travel_time_offsets(network):
+    network = copy.deepcopy(network)
+    network["scenarios"]["S1"]["entry_rates_veh_h"] = {}
+    network["pedestrian_defaults"] = {"enabled": False}
+    first = TrafficEngine(network, "S1", 42, "coordinated")
+    second = TrafficEngine(network, "S1", 42, "coordinated")
+    assert first.signal("I1")["mode"] == "coordinated"
+    assert first.signal("I1")["phase"] != first.signal("I2")["phase"]
+    assert {node: first.signal(node) for node in first.intersections} == {
+        node: second.signal(node) for node in second.intersections
+    }
+
+    first.step(30)
+    second.step(30)
+    assert first.get_state() == second.get_state()
+
+
 def test_state_contains_per_intersection_queue_wait_speed_and_spillback_metrics(network):
     network = copy.deepcopy(network)
     network["scenarios"]["S1"]["entry_rates_veh_h"] = {}

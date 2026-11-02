@@ -6,6 +6,7 @@ turns and pedestrian crossings yield to movements already in progress.
 Wall-clock speed belongs to the manager, outside this model.
 """
 
+import heapq
 import math
 import random
 from collections import deque
@@ -87,8 +88,8 @@ def _heading(x0: float, y0: float, x1: float, y1: float) -> str:
 
 class TrafficEngine:
     def __init__(self, network: dict, scenario: str, seed: int, mode: str = "fixed"):
-        if mode not in ("fixed", "adaptive"):
-            raise ValueError("Доступные режимы светофора: fixed, adaptive")
+        if mode not in ("fixed", "adaptive", "coordinated"):
+            raise ValueError("Доступные режимы светофора: fixed, adaptive, coordinated")
         if scenario not in network["scenarios"]:
             raise ValueError(f"Неизвестный сценарий {scenario}")
         self.mode = mode
@@ -131,6 +132,8 @@ class TrafficEngine:
         for road in self.roads.values():
             if road.frm in self.out:
                 self.out[road.frm][road.heading] = road.id
+        if mode == "coordinated":
+            self._initialize_coordinated_offsets(nodes)
         self.entries = {road.frm: road.id for road in self.roads.values() if road.kind == "entry"}
         self.rates = self.sc.get("entry_rates_veh_h", {})
         self._base_status = {road.id: road.status for road in self.roads.values()}
@@ -159,6 +162,42 @@ class TrafficEngine:
             for intersection, clock in self._signal_clocks.items():
                 clock.green_s = self._green_duration(intersection, "NS")
                 clock.ns_green_s = clock.green_s
+
+    def _initialize_coordinated_offsets(self, nodes: dict) -> None:
+        adjacency = {intersection: [] for intersection in self.intersections}
+        for road in self.roads.values():
+            if road.frm in adjacency and road.to in adjacency and road.vmax > 0:
+                travel_s = road.length / road.vmax
+                adjacency[road.frm].append((road.to, travel_s))
+                adjacency[road.to].append((road.frm, travel_s))
+
+        anchor = min(self.intersections, key=lambda node: (nodes[node]["y"], nodes[node]["x"], node))
+        distances = {intersection: math.inf for intersection in self.intersections}
+        distances[anchor] = 0.0
+        pending = [(0.0, anchor)]
+        while pending:
+            distance, intersection = heapq.heappop(pending)
+            if distance != distances[intersection]:
+                continue
+            for neighbor, travel_s in adjacency[intersection]:
+                candidate = distance + travel_s
+                if candidate < distances[neighbor]:
+                    distances[neighbor] = candidate
+                    heapq.heappush(pending, (candidate, neighbor))
+
+        phase_lengths = (self.green, self.yellow, self.all_red,
+                         self.green, self.yellow, self.all_red)
+        for intersection, distance in distances.items():
+            if not math.isfinite(distance):
+                continue
+            elapsed = (-distance) % self.cycle
+            clock = self._signal_clocks[intersection]
+            for phase, duration in enumerate(phase_lengths):
+                if elapsed < duration:
+                    clock.phase = phase
+                    clock.elapsed = elapsed
+                    break
+                elapsed -= duration
 
     def signal(self, intersection: str) -> dict:
         clock = self._signal_clocks[intersection]
@@ -224,7 +263,7 @@ class TrafficEngine:
         ) if any(road.capacity > 0 for road in downstream) else 0.0
 
     def _green_duration(self, intersection: str, axis: str) -> float:
-        if self.mode == "fixed":
+        if self.mode != "adaptive":
             return self.green
         _, _, own_demand = self._direction_metrics(intersection, axis)
         other_axis = "EW" if axis == "NS" else "NS"
