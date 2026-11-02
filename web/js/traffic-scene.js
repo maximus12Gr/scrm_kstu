@@ -81,30 +81,30 @@
       return entry;
     }
 
-    function buildTrafficLight(node, axis) {
-      // По одному светофору на направление, за пределами дороги и переходов.
+    function buildTrafficLight(node, side) {
+      const axis = side === 'N' || side === 'S' ? 'NS' : 'EW';
+      // Отдельный светофор на каждом подходе, за пределами дороги и переходов.
       const corner = roadHalf + 35, offset = crossingOffset + 36;
-      const [dx, dy] = axis === 'NS' ? [corner, -offset] : [-offset, corner];
+      const positions = {N: [corner, -offset], E: [offset, corner],
+        S: [-corner, offset], W: [-offset, -corner]};
+      const [dx, dy] = positions[side];
       const group = element('g', {class: 'traffic-signal', 'data-intersection': node.id,
-        'data-direction': axis, transform: `translate(${node.x + dx} ${node.y + dy})`,
-        role: 'img', 'aria-label': `${node.id}, ${AXIS_NAMES[axis]}: красный`});
+        'data-direction': axis, 'data-side': side,
+        transform: `translate(${node.x + dx} ${node.y + dy})`,
+        role: 'img', 'aria-label': `${node.id}, ${SIDE_NAMES[side]} подход: красный`});
       group.append(element('rect', {x: -9, y: -25, width: 18, height: 50, rx: 6,
         fill: '#152933', stroke: '#becbd1', 'stroke-width': 1.5}));
       const lamps = {};
       ['red', 'yellow', 'green'].forEach((color, index) => {
         const lamp = element('circle', {cx: 0, cy: -16 + index * 16, r: 5.7, fill: DARK[color],
           stroke: '#0d1c26', 'stroke-width': 1, class: `traffic-signal-lamp ${color}`,
-          'data-color': color, 'data-direction': axis, 'data-intersection': node.id});
+          'data-color': color, 'data-direction': axis, 'data-intersection': node.id,
+          'data-side': side});
         lamps[color] = lamp; group.append(lamp);
       });
-      const labelX = axis === 'NS' ? 37 : -37;
-      group.append(element('rect', {x: labelX - 20, y: -9, width: 40, height: 18, rx: 4,
-        fill: '#f8fbf9', stroke: '#c4d4d4', 'stroke-width': 0.8}),
-      element('text', {x: labelX, y: 4, 'text-anchor': 'middle', fill: '#20434b',
-        'font-size': 12, 'font-weight': 700, class: 'traffic-signal-axis'}, AXIS_LABELS[axis]));
       const title = element('title', {}, 'Красный — остановка');
       group.append(title); layers.signals.append(group);
-      return {group, lamps, title, axis, intersection: node.id};
+      return {group, lamps, title, axis, side, intersection: node.id};
     }
 
     function makePerson(id) {
@@ -138,7 +138,7 @@
           lamp.setAttribute('data-active', String(active));
           lamp.style.setProperty('--lamp-color', COLORS[name]);
         }
-        const label = `${lights.intersection}, ${AXIS_NAMES[lights.axis]}: ${LIGHT_NAMES[color]}`;
+        const label = `${lights.intersection}, ${SIDE_NAMES[lights.side]} подход: ${LIGHT_NAMES[color]}`;
         lights.group.setAttribute('data-signal', color);
         lights.group.setAttribute('aria-label', label);
         lights.title.textContent = label + (Number.isFinite(node.remaining_s) ? `; до смены фазы ${Math.ceil(node.remaining_s)} с` : '');
@@ -203,7 +203,9 @@
 
     for (const node of intersections) {
       for (const side of SIDES) ensureCrosswalk(`${node.id}-${side}`, node.id, side);
-      for (const axis of ['NS', 'EW']) trafficLights.set(`${node.id}-${axis}`, buildTrafficLight(node, axis));
+      for (const side of SIDES) {
+        trafficLights.set(`${node.id}-${side}`, buildTrafficLight(node, side));
+      }
     }
     svg.append(layers.crosswalks, layers.pedestrians, layers.signals);
     update({intersections});

@@ -20,13 +20,14 @@
 <p class="note" id="simulation-note">Выберите ситуацию и нажмите «Пуск». На перекрёстке два светофора: «С–Ю» управляет встречными дорогами Север–Юг, «В–З» — дорогами Восток–Запад. Машины останавливаются перед запрещающим сигналом и продолжают путь по своей полосе. Пешеходы ждут у зебры, переходят при разрешённой фазе, а поворачивающие машины уступают им. Для подробного наблюдения выберите перекрёсток и масштаб ×2 или ×3.</p></section>
 <section id="routes" class="page" hidden><h2>Маршруты</h2><p>Раздел подготовлен. Расчёт маршрутов и выбор точек будут подключены на следующих этапах.</p></section>
 <section id="analytics" class="page" hidden aria-labelledby="analytics-title">
+<div class="analytics-breadcrumb" aria-label="Текущее расположение"><span>Движение</span><span aria-hidden="true">→</span><strong>Аналитика</strong></div>
 <div class="heading"><div><small class="eyebrow">ДВИЖЕНИЕ В ЦИФРАХ</small><h2 id="analytics-title">Аналитика</h2><p>Графики одного запуска, сравнение режимов для одной ситуации и seed, выгрузка CSV.</p></div></div>
 <div class="analytics-toolbar"><label for="analytics-run">Источник графиков<select id="analytics-run" disabled><option value="current">Текущий запуск — не запущен</option></select></label><button id="analytics-current" class="btn" type="button" disabled>К текущему запуску</button></div>
 <div class="analytics-toolbar"><button id="analytics-export" class="btn" type="button" disabled>Скачать графики CSV</button></div>
 <div class="analytics-selection"><h3 id="analytics-run-title">Показатели дорожного движения</h3><p id="analytics-run-meta"></p></div>
 <p id="analytics-message" role="status" aria-live="polite"></p>
 <div id="analytics-charts" class="analytics-grid" aria-label="Графики показателей движения" aria-busy="false"></div>
-<p class="analytics-note">Измерения сохраняются каждые 10 модельных секунд, а также при паузе и завершении. Ускорение ×5/×10 меняет скорость просмотра, но не единицы времени на графиках. Крупное число над графиком — последнее измерение. Прочерк означает отсутствие данных.</p>
+<p class="analytics-note">Измерения сохраняются примерно каждые 10 модельных секунд, а также при паузе, остановке и завершении. Ускорение ×5/×10 меняет скорость просмотра, но не модельное время и единицы графиков. Крупное число над графиком — последнее доступное измерение показателя. Прочерк означает отсутствие данных.</p>
 <details id="analytics-data"><summary>Точные значения в таблице</summary><div class="table-scroll"><table class="runs-table analytics-values"><caption>Измерения выбранного запуска. Время — минуты:секунды модели.</caption><thead><tr><th scope="col">Время</th><th scope="col">Очередь, авто</th><th scope="col">Ожидание, с</th><th scope="col">Скорость, км/ч</th><th scope="col">Пропускная способность, авто/ч</th></tr></thead><tbody id="analytics-points"></tbody></table></div></details>
 <section class="comparison panel" aria-labelledby="comparison-title">
 <div class="runs-head"><h3 id="comparison-title">Сравнение режимов (FR-19)</h3><button id="comparison-export" disabled>Скачать сравнение CSV</button></div>

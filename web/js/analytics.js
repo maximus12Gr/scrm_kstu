@@ -114,7 +114,7 @@
     if (!values.length) nodes.push(svgNode('text', {x: (left + right) / 2, y: (top + bottom) / 2,
       'text-anchor': 'middle', class: 'chart-empty'}, points.length ? 'Нет измерений показателя' : 'Пока нет измерений'));
     svg.replaceChildren(...nodes);
-    const latest = points.at(-1)?.[metric.key];
+    const latest = [...points].reverse().find(point => Number.isFinite(point[metric.key]))?.[metric.key];
     $(`value-${metric.key}`).textContent = number(latest);
     $(`value-${metric.key}`).title = Number.isFinite(latest) ? 'Последнее сохранённое измерение' : 'В последнем измерении показатель отсутствует';
   }
