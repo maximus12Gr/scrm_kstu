@@ -88,6 +88,43 @@ def metric_points(snapshots: Iterable[tuple[float, dict]]) -> list[dict]:
     return points
 
 
+def integrate(points: list[dict], horizon: float) -> dict:
+    """Time-weighted means of one series over [0, horizon].
+
+    Queue, wait and speed use the trapezoidal rule; throughput uses the rate
+    recorded for each interval. A metric with any unmeasured interval is None.
+    """
+    weighted = dict.fromkeys(METRIC_KEYS, 0.0)
+    coverage = dict.fromkeys(METRIC_KEYS, 0.0)
+    for previous, point in zip(points, points[1:]):
+        if point["time_s"] > horizon:
+            break
+        duration = point["time_s"] - previous["time_s"]
+        if duration <= 0:
+            continue
+        for key in METRIC_KEYS:
+            if key == "throughput_veh_h":
+                value = _number(point.get(key))
+            else:
+                a, b = _number(previous.get(key)), _number(point.get(key))
+                value = (a + b) / 2 if a is not None and b is not None else None
+            if value is not None:
+                weighted[key] += value * duration
+                coverage[key] += duration
+    metrics = {
+        key: round(weighted[key] / horizon, 6)
+        if math.isclose(coverage[key], horizon, abs_tol=1e-6) else None
+        for key in METRIC_KEYS
+    }
+    throughput = metrics["throughput_veh_h"]
+    return {
+        "metrics": metrics,
+        "completed_trips": round(weighted["throughput_veh_h"] / 3600)
+        if throughput is not None else None,
+        "coverage_s": {key: round(value, 6) for key, value in coverage.items()},
+    }
+
+
 def compare_series(series: list[list[dict]]) -> tuple[float, list[dict]]:
     """Compare three persisted series on a *shared measured* interval.
 
@@ -106,35 +143,5 @@ def compare_series(series: list[list[dict]]) -> tuple[float, list[dict]]:
     horizon = max(common, default=0)
     if horizon <= 0:
         raise ComparisonError("Нет общего интервала измерений. Дождитесь сохранения следующего снимка каждого режима.")
-    rows = []
-    for points in series:
-        weighted = dict.fromkeys(METRIC_KEYS, 0.0)
-        coverage = dict.fromkeys(METRIC_KEYS, 0.0)
-        for previous, point in zip(points, points[1:]):
-            if point["time_s"] > horizon:
-                break
-            duration = point["time_s"] - previous["time_s"]
-            if duration <= 0:
-                continue
-            for key in METRIC_KEYS:
-                if key == "throughput_veh_h":
-                    value = _number(point.get(key))
-                else:
-                    a, b = _number(previous.get(key)), _number(point.get(key))
-                    value = (a + b) / 2 if a is not None and b is not None else None
-                if value is not None:
-                    weighted[key] += value * duration
-                    coverage[key] += duration
-        metrics = {
-            key: round(weighted[key] / horizon, 6)
-            if math.isclose(coverage[key], horizon, abs_tol=1e-6) else None
-            for key in METRIC_KEYS
-        }
-        throughput = metrics["throughput_veh_h"]
-        rows.append({
-            "metrics": metrics,
-            "completed_trips": round(weighted["throughput_veh_h"] / 3600)
-            if throughput is not None else None,
-            "coverage_s": {key: round(value, 6) for key, value in coverage.items()},
-        })
+    rows = [integrate(points, horizon) for points in series]
     return horizon, rows

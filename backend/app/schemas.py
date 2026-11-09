@@ -145,3 +145,13 @@ class ComparisonOut(BaseModel):
     horizon: float
     rows: list[ComparisonRowOut]
     warnings: list[str]
+
+
+class SeriesRequest(BaseModel):
+    scenario: str = Field("S2", examples=["S2"])
+    modes: list[str] = Field(default_factory=lambda: ["fixed", "adaptive", "coordinated"],
+                             description="Режимы светофоров для сравнения")
+    seed_start: int = Field(42, ge=0, le=1_000_000_000,
+                            description="Первый seed; прогоны получают seed, seed+1, …")
+    runs: int = Field(5, ge=1, le=10, description="Сколько раз прогнать каждый режим (разные потоки)")
+    duration_s: int = Field(600, ge=60, le=3600, description="Модельное время одного прогона, с")

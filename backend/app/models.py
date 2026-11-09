@@ -129,3 +129,32 @@ class RunState(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     run: Mapped[SimulationRun] = relationship(back_populates="states")
+
+
+class SeriesStatus(str, enum.Enum):
+    running = "running"
+    completed = "completed"
+    failed = "failed"  # ошибка или сервер остановлен во время серии
+
+
+class ExperimentSeries(Base):
+    """Серия прогонов: одна ситуация, несколько режимов и входных потоков (seed).
+
+    Каждый прогон сохраняется отдельной записью SimulationRun, поэтому повторные
+    прогоны одного сочетания не перезаписывают друг друга.
+    """
+
+    __tablename__ = "experiment_series"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    network_id: Mapped[int] = mapped_column(ForeignKey("networks.id"), index=True)
+    scenario: Mapped[str] = mapped_column(String(16))
+    modes: Mapped[list] = mapped_column(JsonType)
+    seeds: Mapped[list] = mapped_column(JsonType)
+    duration_s: Mapped[float] = mapped_column(Float)
+    status: Mapped[SeriesStatus] = mapped_column(Enum(SeriesStatus, name="series_status"))
+    run_ids: Mapped[list] = mapped_column(JsonType, default=list)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
