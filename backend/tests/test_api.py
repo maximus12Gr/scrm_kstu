@@ -35,7 +35,7 @@ def test_network_loaded_into_db(client):
     assert len([n for n in net["nodes"] if n["type"] == "intersection"]) == 9
     assert len([r for r in net["roads"] if r["kind"] == "internal"]) == 24
     codes = {s["code"] for s in client.get("/api/scenarios").json()}
-    assert codes == {"S1", "S2", "S3"}
+    assert codes == {"S1", "S2", "S3", "D_NS", "D_EW", "D_BLOCK", "D_BALANCED"}
 
 
 def test_users_seeded_with_hashed_passwords(client):

@@ -10,6 +10,9 @@
 }
 
 .traffic-signal-axis { paint-order: stroke; stroke: #f8fbf9; stroke-width: .5; }
+.traffic-signal-heading{font:bold 13px sans-serif;fill:#173b49;paint-order:stroke;stroke:#f0f8f5;stroke-width:3;stroke-linejoin:round}
+.traffic-turn-caption{font:bold 7px sans-serif;fill:#173b49;paint-order:stroke;stroke:#f0f8f5;stroke-width:2}
+.traffic-turn-arrow{font:bold 20px sans-serif}
 
 .crosswalk[data-signal="walk"] .zebra-stripe { fill: #fffdf0; }
 .pedestrian.is-waiting { opacity: .95; }

@@ -8,6 +8,13 @@
   const NS = 'http://www.w3.org/2000/svg';
   const SIDES = ['N', 'E', 'S', 'W'];
   const SIDE_NAMES = {N: 'северный', E: 'восточный', S: 'южный', W: 'западный'};
+  const OPPOSITE = {N: 'S', E: 'W', S: 'N', W: 'E'};
+  const RIGHT = {N: 'E', E: 'S', S: 'W', W: 'N'};
+  const LEFT = {N: 'W', W: 'S', S: 'E', E: 'N'};
+  const ARROWS = {N: '↑', E: '→', S: '↓', W: '←'};
+  const DESTINATIONS = {N: 'на север', E: 'на восток', S: 'на юг', W: 'на запад'};
+  const SHORT = {N: 'С', E: 'В', S: 'Ю', W: 'З'};
+  const TURNS = {left: 'Налево', straight: 'Прямо', right: 'Направо'};
   const AXIS_NAMES = {NS: 'Север–Юг', EW: 'Восток–Запад'};
   const AXIS_LABELS = {NS: 'С–Ю', EW: 'В–З'};
   const LIGHT_NAMES = {red: 'красный', yellow: 'жёлтый', green: 'зелёный'};
@@ -88,8 +95,9 @@
       const positions = {N: [corner, -offset], E: [offset, corner],
         S: [-corner, offset], W: [-offset, -corner]};
       const [dx, dy] = positions[side];
+      const heading = OPPOSITE[side];
       const group = element('g', {class: 'traffic-signal', 'data-intersection': node.id,
-        'data-direction': axis, 'data-side': side,
+        'data-direction': axis, 'data-side': side, 'data-heading': heading,
         transform: `translate(${node.x + dx} ${node.y + dy})`,
         role: 'img', 'aria-label': `${node.id}, ${SIDE_NAMES[side]} подход: красный`});
       group.append(element('rect', {x: -9, y: -25, width: 18, height: 50, rx: 6,
@@ -102,9 +110,26 @@
           'data-side': side});
         lamps[color] = lamp; group.append(lamp);
       });
+      const arrowY = dy < 0 ? -52 : 52;
+      group.append(element('text', {x: 0, y: arrowY + (dy < 0 ? -24 : 27),
+        'text-anchor': 'middle', class: 'traffic-signal-heading'}, `${ARROWS[heading]} ${SHORT[heading]}`));
+      const arrows = {};
+      ['left', 'straight', 'right'].forEach((turn, index) => {
+        const x = (index - 1) * 21;
+        const target = turn === 'straight' ? heading : turn === 'left' ? LEFT[heading] : RIGHT[heading];
+        const arrow = element('g', {class: 'traffic-turn', 'data-turn': turn,
+          'data-heading': heading, 'data-intersection': node.id, 'data-color': 'red'});
+        arrow.append(element('rect', {x: x - 9, y: arrowY - 10, width: 18, height: 20, rx: 4, fill: '#152933'}));
+        arrow.append(element('text', {x, y: arrowY - 14, 'text-anchor': 'middle', class: 'traffic-turn-caption'},
+          {left: 'Л', straight: 'ПР', right: 'П'}[turn]));
+        const glyph = element('text', {x, y: arrowY + 6, 'text-anchor': 'middle', class: 'traffic-turn-arrow', fill: COLORS.red}, ARROWS[target]);
+        const arrowTitle = element('title', {}, TURNS[turn]);
+        arrow.append(glyph, arrowTitle); group.append(arrow);
+        arrows[turn] = {group: arrow, glyph, title: arrowTitle};
+      });
       const title = element('title', {}, 'Красный — остановка');
       group.append(title); layers.signals.append(group);
-      return {group, lamps, title, axis, side, intersection: node.id};
+      return {group, lamps, title, axis, side, heading, arrows, intersection: node.id};
     }
 
     function makePerson(id) {
@@ -130,7 +155,8 @@
       const nodes = new Map((snapshot.intersections || []).map(node => [node.id, node]));
       for (const lights of trafficLights.values()) {
         const node = nodes.get(lights.intersection) || {};
-        const color = signalColor(node, lights.axis);
+        const directional = node.directions?.[lights.heading];
+        const color = directional?.color || signalColor(node, lights.axis);
         for (const [name, lamp] of Object.entries(lights.lamps)) {
           const active = name === color;
           lamp.setAttribute('fill', active ? COLORS[name] : DARK[name]);
@@ -138,10 +164,19 @@
           lamp.setAttribute('data-active', String(active));
           lamp.style.setProperty('--lamp-color', COLORS[name]);
         }
-        const label = `${lights.intersection}, ${SIDE_NAMES[lights.side]} подход: ${LIGHT_NAMES[color]}`;
+        for (const [turn, arrow] of Object.entries(lights.arrows)) {
+          const movement = directional?.movements?.[turn];
+          const arrowColor = movement?.color || color;
+          arrow.glyph.setAttribute('fill', COLORS[arrowColor]);
+          arrow.group.setAttribute('data-color', arrowColor);
+          arrow.group.setAttribute('aria-label', `${TURNS[turn]}: ${LIGHT_NAMES[arrowColor]}`);
+          arrow.title.textContent = `${TURNS[turn]}: ${LIGHT_NAMES[arrowColor]}${movement?.blocked ? ' · дорога дальше заполнена более 80 % или закрыта' : ''}`;
+        }
+        const label = `${lights.intersection}, ${SIDE_NAMES[lights.side]} подход, ${DESTINATIONS[lights.heading]}: прямо ${LIGHT_NAMES[color]}`;
         lights.group.setAttribute('data-signal', color);
         lights.group.setAttribute('aria-label', label);
-        lights.title.textContent = label + (Number.isFinite(node.remaining_s) ? `; до смены фазы ${Math.ceil(node.remaining_s)} с` : '');
+        const remaining = directional?.remaining_s ?? node.remaining_s;
+        lights.title.textContent = label + (color !== 'red' && Number.isFinite(remaining) ? `; до смены сигнала ${Math.ceil(remaining)} с` : '');
       }
 
       const crossingStates = new Map();

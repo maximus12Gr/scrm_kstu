@@ -44,6 +44,18 @@ async def start(
     return await _call(manager.start(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed, user.username))
 
 
+@router.post("/simulation/prepare", summary="Загрузить ситуацию на карту без запуска времени")
+async def prepare(
+    req: StartRequest,
+    _: User = Depends(require_roles(Role.admin, Role.dispatcher)),
+    db: Session = Depends(get_db),
+):
+    net = get_active_network(db)
+    if not net:
+        raise HTTPException(404, "Сеть не загружена")
+    return await _call(manager.prepare(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed))
+
+
 @router.post("/simulation/pause", summary="Пауза")
 async def pause(_: User = Depends(require_roles(Role.admin, Role.dispatcher))):
     return await _call(manager.pause())

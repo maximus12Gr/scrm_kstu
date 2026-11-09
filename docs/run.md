@@ -6,6 +6,8 @@
 
 Запустите `Start-Traffic.cmd` из корня проекта. Скрипт дождётся готовности PostgreSQL через Docker Compose, установит Python-зависимости и запустит сервер на `http://127.0.0.1:8000/`. Оставьте окно открытым; остановка сервера — `Ctrl+C`.
 
+Можно передать другой порт: `.\Start-Traffic.cmd 8500` (или `.\start.bat 8500`). Тогда открывайте `http://127.0.0.1:8500/`, API — `http://127.0.0.1:8500/docs`.
+
 ## Вручную в PowerShell
 
 Из корня репозитория:
@@ -19,6 +21,31 @@ $env:DATABASE_URL = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
 ```
 
 В `.env` можно задать `DATABASE_URL`, `NETWORK_FILE`, `SIM_DT`, `BROADCAST_INTERVAL` и `SNAPSHOT_INTERVAL`. Переменная окружения имеет приоритет над `.env`. Для своей базы PostgreSQL укажите её адрес в `DATABASE_URL`.
+
+## Ошибки запуска
+
+**Docker: `dockerDesktopLinuxEngine ... The system cannot find the file specified`.** Запустите Docker Desktop и дождитесь готовности Linux engine. Затем повторите команду запуска PostgreSQL:
+
+```powershell
+docker compose -f backend/docker-compose.yml up -d --wait db
+```
+
+Продолжайте запуск API только после успешного завершения этой команды. Вручную вставленные в PowerShell команды могут выполняться дальше даже после ошибки Docker; тогда API завершится с ошибкой подключения к PostgreSQL на `127.0.0.1:5433`.
+
+**Uvicorn: `[Errno 13] ... bind on address ('127.0.0.1', 8000)`.** Проверьте резервирование TCP-портов Windows:
+
+```powershell
+netsh interface ipv4 show excludedportrange protocol=tcp
+```
+
+Если 8000 входит в один из диапазонов, выберите порт за их пределами, например 8500. Занятый другим приложением порт также потребует другого номера. Запуск через скрипт: `.\Start-Traffic.cmd 8500`. Если PostgreSQL уже запущен, достаточно выполнить:
+
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8500
+```
+
+Откройте `http://127.0.0.1:8500/`. Карта и WebSocket используют адрес текущей страницы, поэтому дополнительная настройка интерфейса не нужна.
 
 ## Вход и роли
 
