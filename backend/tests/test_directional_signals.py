@@ -47,9 +47,9 @@ def test_actual_vehicle_obeys_its_movement_arrow(engine, destination, allowed):
     car = _Vehicle(1, road.id, pos=road.length - 0.5, v=10, next_road=destination)
     engine.on_road[road.id] = [car]
     engine.step(0.1)
-    assert ("I5" in engine.transits) is allowed
+    assert bool(engine.junction_transits("I5")) is allowed
     if allowed:
-        assert engine.transits["I5"].to_road == destination
+        assert [t.to_road for t in engine.junction_transits("I5")] == [destination]
     else:
         assert car in engine.on_road[road.id] and car.pos < road.length
 
@@ -61,7 +61,7 @@ def test_free_opposite_direction_really_drives_while_south_waits(engine):
         road = engine.roads[incoming]
         engine.on_road[incoming] = [_Vehicle(number, incoming, pos=road.length - 0.5, v=10, next_road=outgoing)]
     engine.step(0.1)
-    assert engine.transits["I5"].vehicle.id == 2
+    assert [t.vehicle.id for t in engine.junction_transits("I5")] == [2]
     assert engine.on_road["I2-I5"][0].id == 1
 
 

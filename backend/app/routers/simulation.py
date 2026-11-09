@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.analytics import COMPARISON_MODES, ComparisonError, compare_series, metric_points
+from app.analytics import COMPARISON_MODES, CUMULATIVE_WAIT, ComparisonError, compare_series, metric_points
 from app.auth import get_current_user, require_roles
 from app.db import get_db
 from app.models import Network, Role, RunState, RunStatus, SimulationRun, User
@@ -153,6 +153,8 @@ def comparison(req: ComparisonRequest, _: User = Depends(get_current_user), db: 
     ordered_runs = [by_mode[mode] for mode in COMPARISON_MODES]
     series = []
     signatures = set()
+    # Ожидание на автомобиль (ТЗ 7.1) накопительное; в старых снимках его нет.
+    trip_wait = {"all": True}
     for run in ordered_runs:
         snapshots = db.execute(
             select(RunState.model_time_s, RunState.state)
@@ -174,6 +176,8 @@ def comparison(req: ComparisonRequest, _: User = Depends(get_current_user), db: 
                         "Во время одного из запусков изменялись настройки. "
                         "Для сравнения повторите его без изменения настроек.")
                 signatures.add(signature)
+                if "avg_vehicle_wait_s" not in (state.get("stats") or {}):
+                    trip_wait["all"] = False
                 yield time_s, state
 
         points = metric_points(verified_snapshots())
@@ -184,7 +188,7 @@ def comparison(req: ComparisonRequest, _: User = Depends(get_current_user), db: 
         raise HTTPException(422,
             "Исходные настройки запусков различаются. Повторите три режима с одинаковыми настройками.")
     try:
-        horizon, summaries = compare_series(series)
+        horizon, summaries = compare_series(series, CUMULATIVE_WAIT if trip_wait["all"] else ())
     except ComparisonError as error:
         raise HTTPException(422, str(error)) from error
     warnings = []

@@ -1,9 +1,11 @@
 """Compact FR-18 time series derived from the run's persisted model snapshots.
 
-Queue and speed describe cars inside the network. Waiting is the mean ongoing
-stop duration of cars waiting on intersection approaches, weighted by queue
-length. Throughput counts vehicles leaving the network during each sampling
-interval; it is a rate per model hour, not the cumulative number of exits.
+Queue and speed describe cars inside the network. Waiting follows the
+specification (7.1): how long, on average, a car has stood still since the run
+started, over every car that entered the network (finished or still driving). Snapshots saved before this statistic existed
+fall back to the mean ongoing stop duration of cars queued on approaches.
+Throughput counts vehicles leaving the network during each sampling interval;
+it is a rate per model hour, not the cumulative number of exits.
 """
 
 from collections.abc import Iterable
@@ -50,6 +52,14 @@ def _mean_wait(state: dict) -> float | None:
     return round(weighted_wait / count, 3) if count else 0.0
 
 
+def _trip_wait(state: dict) -> float | None:
+    stats = state.get("stats") or {}
+    if "avg_vehicle_wait_s" in stats:
+        value = stats["avg_vehicle_wait_s"]
+        return _number(value) if value is not None else None
+    return _mean_wait(state)
+
+
 def metric_points(snapshots: Iterable[tuple[float, dict]]) -> list[dict]:
     """Read snapshots ordered by (model time, id), retaining the last duplicate.
 
@@ -72,7 +82,7 @@ def metric_points(snapshots: Iterable[tuple[float, dict]]) -> list[dict]:
         points.append({
             "time_s": time_s,
             "queue_vehicles": _number(stats.get("stopped")),
-            "avg_wait_s": _mean_wait(state),
+            "avg_wait_s": _trip_wait(state),
             "avg_speed_kmh": _number(stats.get("avg_speed_kmh")),
             "throughput_veh_h": throughput,
         })
@@ -88,7 +98,54 @@ def metric_points(snapshots: Iterable[tuple[float, dict]]) -> list[dict]:
     return points
 
 
-def compare_series(series: list[list[dict]]) -> tuple[float, list[dict]]:
+def integrate(points: list[dict], horizon: float, cumulative: tuple[str, ...] = ()) -> dict:
+    """Time-weighted means of one series over [0, horizon].
+
+    Queue, wait and speed use the trapezoidal rule; throughput uses the rate
+    recorded for each interval. A metric with any unmeasured interval is None.
+    Keys in ``cumulative`` are already averages since the start of the run
+    (stopped time per car), so their value at the horizon is the result.
+    """
+    weighted = dict.fromkeys(METRIC_KEYS, 0.0)
+    coverage = dict.fromkeys(METRIC_KEYS, 0.0)
+    for previous, point in zip(points, points[1:]):
+        if point["time_s"] > horizon:
+            break
+        duration = point["time_s"] - previous["time_s"]
+        if duration <= 0:
+            continue
+        for key in METRIC_KEYS:
+            if key == "throughput_veh_h":
+                value = _number(point.get(key))
+            else:
+                a, b = _number(previous.get(key)), _number(point.get(key))
+                value = (a + b) / 2 if a is not None and b is not None else None
+            if value is not None:
+                weighted[key] += value * duration
+                coverage[key] += duration
+    metrics = {
+        key: round(weighted[key] / horizon, 6)
+        if math.isclose(coverage[key], horizon, abs_tol=1e-6) else None
+        for key in METRIC_KEYS
+    }
+    for key in cumulative:
+        at_horizon = [point for point in points if point["time_s"] <= horizon]
+        value = _number(at_horizon[-1].get(key)) if at_horizon else None
+        metrics[key] = round(value, 6) if value is not None else None
+        coverage[key] = horizon if value is not None else 0.0
+    throughput = metrics["throughput_veh_h"]
+    return {
+        "metrics": metrics,
+        "completed_trips": round(weighted["throughput_veh_h"] / 3600)
+        if throughput is not None else None,
+        "coverage_s": {key: round(value, 6) for key, value in coverage.items()},
+    }
+
+
+CUMULATIVE_WAIT = ("avg_wait_s",)
+
+
+def compare_series(series: list[list[dict]], cumulative: tuple[str, ...] = ()) -> tuple[float, list[dict]]:
     """Compare three persisted series on a *shared measured* interval.
 
     An exit count is only known at snapshot boundaries. Interpolating it across
@@ -106,35 +163,5 @@ def compare_series(series: list[list[dict]]) -> tuple[float, list[dict]]:
     horizon = max(common, default=0)
     if horizon <= 0:
         raise ComparisonError("Нет общего интервала измерений. Дождитесь сохранения следующего снимка каждого режима.")
-    rows = []
-    for points in series:
-        weighted = dict.fromkeys(METRIC_KEYS, 0.0)
-        coverage = dict.fromkeys(METRIC_KEYS, 0.0)
-        for previous, point in zip(points, points[1:]):
-            if point["time_s"] > horizon:
-                break
-            duration = point["time_s"] - previous["time_s"]
-            if duration <= 0:
-                continue
-            for key in METRIC_KEYS:
-                if key == "throughput_veh_h":
-                    value = _number(point.get(key))
-                else:
-                    a, b = _number(previous.get(key)), _number(point.get(key))
-                    value = (a + b) / 2 if a is not None and b is not None else None
-                if value is not None:
-                    weighted[key] += value * duration
-                    coverage[key] += duration
-        metrics = {
-            key: round(weighted[key] / horizon, 6)
-            if math.isclose(coverage[key], horizon, abs_tol=1e-6) else None
-            for key in METRIC_KEYS
-        }
-        throughput = metrics["throughput_veh_h"]
-        rows.append({
-            "metrics": metrics,
-            "completed_trips": round(weighted["throughput_veh_h"] / 3600)
-            if throughput is not None else None,
-            "coverage_s": {key: round(value, 6) for key, value in coverage.items()},
-        })
+    rows = [integrate(points, horizon, cumulative) for points in series]
     return horizon, rows

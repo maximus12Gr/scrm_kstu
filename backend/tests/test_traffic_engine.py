@@ -98,7 +98,7 @@ def test_simultaneous_turns_reserve_destination_capacity(network):
     engine.step(0.1)
     assert not engine.on_road[destination]
     assert len(engine.transits) == 1
-    assert engine.transits["I1"].to_road == destination
+    assert [t.to_road for t in engine.junction_transits("I1")] == [destination]
     assert len(engine._vehicles()) == 2
     assert sum(bool(engine.on_road[road_id]) for road_id in ("N1-I1", "I4-I1")) == 1
 
@@ -271,3 +271,33 @@ def test_spillback_reduces_green_without_violating_minimum(network):
     spillback_green = blocked._green_duration("I5", "NS")
     assert blocked._downstream_occupancy("I5", "NS") > 0.8
     assert 15 <= spillback_green < regular_green <= 60
+
+
+def test_opposing_straight_flows_cross_together_but_not_the_cross_axis(network):
+    """Встречные потоки одной оси едут одновременно; поперечная ось ждёт."""
+    engine = empty_engine(network)
+    engine.time = 10
+    cars = {
+        "N1-I1": _Vehicle(1, "N1-I1", next_road="I1-I4"),   # на юг, прямо
+        "I4-I1": _Vehicle(2, "I4-I1", next_road="I1-N1"),   # на север, прямо
+    }
+    for road_id, car in cars.items():
+        car.pos, car.v = engine.roads[road_id].length - 0.6, 10
+        engine.on_road[road_id] = [car]
+    clock = engine._signal_clocks["I1"]
+    clock.phase, clock.elapsed = 0, 0.0  # зелёный Север–Юг
+    engine.step(0.1)
+    assert sorted(t.vehicle.id for t in engine.junction_transits("I1")) == [1, 2]
+    assert not engine._junction_free("I1", "E", "I1-I2")  # поперечный поток ждёт
+
+
+def test_adaptive_mode_reduces_rush_hour_waiting_by_ten_percent(network):
+    """Гипотеза ТЗ 7.3: в «Часе пик» адаптивный режим снижает ожидание не менее чем на 10 %."""
+    results = {}
+    for mode in ("fixed", "adaptive"):
+        engine = TrafficEngine(network, "S2", 42, mode)
+        while engine.time < 1200 - 1e-9:
+            engine.step(10)
+        results[mode] = engine.summary()
+    assert results["adaptive"]["avg_trip_wait_s"] <= 0.9 * results["fixed"]["avg_trip_wait_s"]
+    assert results["adaptive"]["completed_trips"] >= results["fixed"]["completed_trips"]

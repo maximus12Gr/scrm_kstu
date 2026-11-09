@@ -131,3 +131,18 @@ with TestClient(app) as client:
 ''', database)
     assert len(first["points"]) >= 2
     assert first == second
+
+
+def test_vehicle_wait_is_read_from_stats_and_compared_at_the_horizon():
+    from app.analytics import CUMULATIVE_WAIT, compare_series
+
+    def state(trip_wait):
+        return {"stats": {"stopped": 1, "avg_speed_kmh": 10, "completed_trips": 0, "avg_vehicle_wait_s": trip_wait},
+                "intersections": {"I1": {"NS": {"queue": 1, "avg_wait_s": 99}}}}
+
+    points = metric_points([(0, state(0)), (10, state(20)), (20, state(30))])
+    assert [point["avg_wait_s"] for point in points] == [0, 20, 30]  # не текущая очередь, а на автомобиль
+    _, rows = compare_series([points] * 3, CUMULATIVE_WAIT)
+    assert all(row["metrics"]["avg_wait_s"] == 30 for row in rows)  # значение на конце интервала
+    _, rows = compare_series([points] * 3)
+    assert all(row["metrics"]["avg_wait_s"] == 17.5 for row in rows)  # без флага — среднее по времени

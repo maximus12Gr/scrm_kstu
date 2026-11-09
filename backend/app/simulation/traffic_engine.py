@@ -1,9 +1,10 @@
 """Детерминированная модель движения по одной полосе для первого этапа проекта.
 
 Машины ускоряются до ограничений дороги и оставляют место перед въездом на
-следующую дорогу. Каждый перекресток осторожно пропускает одну машину за
-двухсекундный интервал; повороты и пешеходные переходы уступают движениям,
-которые уже происходят. Реальное время зависит от менеджера, это за пределами
+следующую дорогу. Перекрёсток пропускает по одной машине с каждого подхода за
+двухсекундный интервал: встречные потоки одной оси едут одновременно, а
+поперечная ось ждёт, пока перекрёсток освободится. Повороты и пешеходные
+переходы уступают движениям, которые уже происходят. Реальное время зависит от менеджера, это за пределами
 этой модели.
 """
 
@@ -19,7 +20,8 @@ ACCEL = 2.0  # m/s²
 COMFORT_DECEL = 4.5  # m/s²
 STOP_LINE_M = 0.5
 MAX_STEP_S = 0.1
-JUNCTION_TRANSIT_S = 2.0  # One car reserves a junction while clearing it.
+JUNCTION_TRANSIT_S = 2.0  # One car per approach reserves the junction while clearing it.
+DETECTOR_M = 40.0  # Adaptive mode: detector zone before the stop line.
 
 RIGHT = {"N": "E", "E": "S", "S": "W", "W": "N"}
 LEFT = {value: key for key, value in RIGHT.items()}
@@ -79,6 +81,10 @@ class _Transit:
 
     def progress(self, time: float) -> float:
         return min(1.0, max(0.0, (time - self.started_at) / self.duration))
+
+
+def _axis(heading: str) -> str:
+    return "NS" if heading in AXES["NS"] else "EW"
 
 
 def _heading(x0: float, y0: float, x1: float, y1: float) -> str:
@@ -167,6 +173,7 @@ class TrafficEngine:
         self.total_arrivals = 0
         self.total_travel_s = 0.0
         self.total_stops = 0
+        self.total_wait_s = 0.0  # Суммарное время стоянки завершивших поездку (ТЗ 7.1).
         self.pedestrians = PedestrianModel(self.intersections, seed, network.get("pedestrian_defaults"))
         self._apply_events()
         self._load_initial_queues()
@@ -389,9 +396,43 @@ class TrafficEngine:
                         if clock.elapsed < green and self._outgoing_occupancy(road_id) > 0.8:
                             # End only this movement via its own 3-second yellow.
                             clock.movement_green_s[heading][turn] = max(self.min_green_s, clock.elapsed)
+            if self.mode == "adaptive" and clock.phase in (0, 3):
+                self._adaptive_gap_out(intersection, clock)
             while clock.elapsed >= self._phase_duration(clock) - 1e-9:
                 clock.elapsed = max(0.0, clock.elapsed - self._phase_duration(clock))
                 self._transition_signal(intersection, clock)
+
+    def _approaching(self, intersection: str, axis: str) -> int:
+        """Машины в зоне детектора перед стоп-линией (стоят или подъезжают)."""
+        return sum(
+            1 for road in self.roads.values() if road.to == intersection and road.heading in AXES[axis]
+            for vehicle in self.on_road[road.id] if road.length - vehicle.pos <= DETECTOR_M
+        )
+
+    def _adaptive_gap_out(self, intersection: str, clock: _SignalClock) -> None:
+        """Не держать зелёный впустую (ТЗ 6.2: зелёное время — по нагрузке).
+
+        После минимального зелёного фаза заканчивается раньше плана, если свой
+        поток разъехался, а на поперечном направлении ждут машины, или если все
+        стрелки фазы уже погасли. Переход идёт через обычный жёлтый и «все красные».
+        """
+        if clock.elapsed < self.min_green_s - 1e-9 or clock.elapsed >= clock.green_s - 1e-9:
+            return
+        axis = "NS" if clock.phase == 0 else "EW"
+        other = "EW" if axis == "NS" else "NS"
+        durations = [value for heading in AXES[axis] for value in clock.movement_green_s[heading].values()]
+        all_ended = all(value + self.yellow <= clock.elapsed + 1e-9 for value in durations)
+        idle = self._approaching(intersection, axis) == 0 and self._direction_metrics(intersection, other)[0] > 0
+        if not (all_ended or idle):
+            return
+        for heading in AXES[axis]:
+            for turn, value in clock.movement_green_s[heading].items():
+                clock.movement_green_s[heading][turn] = min(value, clock.elapsed)
+        clock.green_s = clock.elapsed
+        if axis == "NS":
+            clock.ns_green_s = clock.elapsed
+        else:
+            clock.ew_green_s = clock.elapsed
 
     def set_green_bounds(self, minimum: float, maximum: float) -> None:
         if not 0 < minimum <= maximum:
@@ -452,6 +493,35 @@ class TrafficEngine:
                 return road_id
         return choices[-1][0]
 
+    @staticmethod
+    def transit_key(intersection: str, heading: str) -> str:
+        """Проезд через перекрёсток занимает один подход, а не весь перекрёсток."""
+        return f"{intersection}:{heading}"
+
+    def _turn(self, heading: str, next_road: str | None) -> str:
+        outgoing = self.roads[next_road].heading if next_road else heading
+        return "straight" if outgoing == heading else "right" if outgoing == RIGHT[heading] else "left"
+
+    def _junction_free(self, intersection: str, heading: str, next_road: str | None) -> bool:
+        if self.transit_key(intersection, heading) in self.transits:
+            return False
+        axis, turn = _axis(heading), self._turn(heading, next_road)
+        for transit in self.transits.values():
+            if transit.intersection != intersection:
+                continue
+            other_heading = self.roads[transit.from_road].heading
+            # Поперечный поток не въезжает, пока на перекрёстке есть машина другой оси.
+            if _axis(other_heading) != axis:
+                return False
+            # Левый поворот и встречное движение пересекаются: едут по очереди.
+            other_turn = self._turn(other_heading, transit.to_road)
+            if (turn == "left") != (other_turn == "left"):
+                return False
+        return True
+
+    def junction_transits(self, intersection: str) -> list[_Transit]:
+        return [transit for transit in self.transits.values() if transit.intersection == intersection]
+
     def _has_space(self, road_id: str, position: float = 0.0) -> bool:
         road = self.roads[road_id]
         queue = self.on_road[road_id]
@@ -506,7 +576,7 @@ class TrafficEngine:
                     next_road = vehicle.next_road
                     can_cross = (
                         self._light_for(road.to, road.heading, next_road) == "green"
-                        and road.to not in self.transits
+                        and self._junction_free(road.to, road.heading, next_road)
                         and next_road is not None and self._has_space(next_road)
                         and not (
                             self.roads[next_road].heading != road.heading
@@ -550,17 +620,18 @@ class TrafficEngine:
                         self.completed += 1
                         self.total_travel_s += self.time + dt - vehicle.entered_at
                         self.total_stops += vehicle.stops
+                        self.total_wait_s += vehicle.wait_s
                     else:
                         vehicle.pos = road.length
                         vehicle.next_road = None
-                        self.transits[road.to] = _Transit(
+                        self.transits[self.transit_key(road.to, road.heading)] = _Transit(
                             vehicle, road.to, road_id, next_road, round(self.time + dt, 9),
                         )
 
         for queue in self.on_road.values():
             queue.sort(key=lambda vehicle: (-vehicle.pos, vehicle.id))
         self.time = round(self.time + dt, 9)
-        for intersection, transit in list(self.transits.items()):
+        for key, transit in list(self.transits.items()):
             if transit.progress(self.time) >= 1 - 1e-9:
                 vehicle, destination = transit.vehicle, self.roads[transit.to_road]
                 vehicle.road = transit.to_road
@@ -568,7 +639,7 @@ class TrafficEngine:
                 vehicle.v = min(vehicle.v, destination.vmax * (0.5 if destination.status == "slow" else 1.0))
                 self.on_road[transit.to_road].append(vehicle)
                 self.on_road[transit.to_road].sort(key=lambda car: (-car.pos, car.id))
-                del self.transits[intersection]
+                del self.transits[key]
         self.pedestrians.finish_step(self.time)
         self._apply_events()
         self._advance_signal_clocks(dt)
@@ -677,6 +748,11 @@ class TrafficEngine:
                 "stopped": sum(vehicle.stopped for vehicle in all_vehicles),
                 "avg_speed_kmh": round(sum(vehicle.v for vehicle in all_vehicles) / len(all_vehicles) * 3.6, 1) if all_vehicles else 0.0,
                 "completed_trips": self.completed,
+                # ТЗ 7.1: сколько времени в среднем автомобиль стоит на месте — по всем
+                # въехавшим в сеть машинам (доехавшим и ещё едущим), с начала запуска.
+                "avg_vehicle_wait_s": round(
+                    (self.total_wait_s + sum(vehicle.wait_s for vehicle in all_vehicles))
+                    / (self.completed + len(all_vehicles)), 2) if self.completed + len(all_vehicles) else 0.0,
                 "waiting_to_enter": sum(len(queue) for queue in self._arrivals.values()),
                 **self.pedestrians.stats(),
             },
@@ -690,6 +766,7 @@ class TrafficEngine:
             "throughput_veh_h": round(self.completed / hours, 1),
             "avg_travel_time_s": round(self.total_travel_s / self.completed, 1) if self.completed else None,
             "avg_stops_per_vehicle": round(self.total_stops / self.completed, 2) if self.completed else None,
+            "avg_trip_wait_s": round(self.total_wait_s / self.completed, 1) if self.completed else None,
             "vehicles_left_in_network": len(self._vehicles()),
             "waiting_to_enter": sum(len(queue) for queue in self._arrivals.values()),
             "arrived_vehicles": self.total_arrivals,

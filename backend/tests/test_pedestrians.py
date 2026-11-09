@@ -128,11 +128,11 @@ def test_turning_car_yields_to_the_person_on_its_outgoing_arm(network):
     car = add_car(engine)
     engine.step(5)
     assert car.road == "N1-I1" and car.v == 0
-    assert "I1" not in engine.transits
+    assert not engine.junction_transits("I1")
     assert engine.pedestrians.crossing["I1-E"]
     engine.step(6)
     assert not engine.pedestrians.crossing["I1-E"]
-    assert "I1" in engine.transits and engine.transits["I1"].vehicle is car
+    assert [transit.vehicle for transit in engine.junction_transits("I1")] == [car]
 
 
 def test_parallel_pedestrians_do_not_block_straight_traffic(network):
@@ -141,7 +141,7 @@ def test_parallel_pedestrians_do_not_block_straight_traffic(network):
     car = add_car(engine, outgoing="I1-I4")
     engine.step(0.1)
     assert engine.pedestrians.crossing["I1-E"]
-    assert engine.transits["I1"].vehicle is car
+    assert [transit.vehicle for transit in engine.junction_transits("I1")] == [car]
 
 
 def test_person_waits_for_a_turning_car_already_in_the_intersection(network):
@@ -153,7 +153,7 @@ def test_person_waits_for_a_turning_car_already_in_the_intersection(network):
     assert engine.pedestrians.waiting["I1-E"] == [person]
     assert not engine.pedestrians.crossing["I1-E"]
     engine.step(1.5)
-    assert "I1" not in engine.transits
+    assert not engine.junction_transits("I1")
     engine.step(0.1)
     assert engine.pedestrians.crossing["I1-E"] == [person]
     assert not engine.pedestrians.waiting["I1-E"]
@@ -164,11 +164,12 @@ def test_opposing_movements_use_the_intersection_one_at_a_time(network):
     add_car(engine, outgoing="I1-I4")
     add_car(engine, incoming="I4-I1", outgoing="I1-W1", number=2)
     engine.step(0.1)
-    transit = engine.transits["I1"]
+    # Левый поворот (I4-I1 → I1-W1) пересекает встречный прямой поток.
+    [transit] = engine.junction_transits("I1")
     assert len(engine.transits) == 1
     assert sum(len(engine.on_road[road]) for road in ("N1-I1", "I4-I1")) == 1
     engine.step(1)
-    assert engine.transits["I1"].vehicle.id == transit.vehicle.id
+    assert [t.vehicle.id for t in engine.junction_transits("I1")] == [transit.vehicle.id]
     assert len(engine._vehicles()) == 2
 
 
