@@ -13,6 +13,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from app.simulation.pedestrians import PedestrianModel
+from app.simulation.green_wave import resolve_green_wave
 
 GAP_M = 7.0  # Car length plus the minimum following distance.
 ACCEL = 2.0  # m/s²
@@ -20,6 +21,7 @@ COMFORT_DECEL = 4.5  # m/s²
 STOP_LINE_M = 0.5
 MAX_STEP_S = 0.1
 JUNCTION_TRANSIT_S = 2.0  # One car reserves a junction while clearing it.
+ROUTE_DECISION_M = 30.0
 
 RIGHT = {"N": "E", "E": "S", "S": "W", "W": "N"}
 LEFT = {value: key for key, value in RIGHT.items()}
@@ -89,12 +91,14 @@ def _heading(x0: float, y0: float, x1: float, y1: float) -> str:
 
 
 class TrafficEngine:
-    def __init__(self, network: dict, scenario: str, seed: int, mode: str = "fixed"):
+    def __init__(self, network: dict, scenario: str, seed: int, mode: str = "fixed",
+                 green_wave_corridor: list[str] | None = None):
         if mode not in ("fixed", "adaptive", "coordinated"):
             raise ValueError("Доступные режимы светофора: fixed, adaptive, coordinated")
         if scenario not in network["scenarios"]:
             raise ValueError(f"Неизвестный сценарий {scenario}")
         self.mode = mode
+        self.green_wave = resolve_green_wave(network, green_wave_corridor) if mode == "coordinated" else None
         self.seed = seed
         self.rng = random.Random(seed)
         self.time = 0.0
@@ -118,17 +122,9 @@ class TrafficEngine:
                 green_s=self.green, ns_green_s=self.green, ew_green_s=self.green
             ) for intersection in self.intersections
         }
-        # Координированный режим задаёт последовательные старты зелёного
-        # вдоль главной восточно-западной улицы I1-I2-I3.
         if mode == "coordinated":
-            corridor = network.get("green_wave", {}).get("intersections", ["I1", "I2", "I3"])
-            travel_s = float(network.get("green_wave", {}).get("travel_time_s", 22.5))
-            for index, intersection in enumerate(corridor):
-                if intersection in self._signal_clocks:
-                    self._set_clock_cycle_position(
-                        self._signal_clocks[intersection],
-                        (-index * travel_s) % self.cycle,
-                    )
+            for intersection, offset in zip(self.green_wave["intersections"], self.green_wave["offsets_s"]):
+                self._set_clock_cycle_position(self._signal_clocks[intersection], (-offset) % self.cycle)
         self.roads: dict[str, _Road] = {}
         for data in network["roads"]:
             a, b = nodes[data["from"]], nodes[data["to"]]
@@ -171,6 +167,8 @@ class TrafficEngine:
         self._apply_events()
         self._load_initial_queues()
         for intersection, axis in self.sc.get("initial_signal_axes", {}).items():
+            if mode == "coordinated" and intersection in self.green_wave["intersections"]:
+                continue
             self._signal_clocks[intersection].phase = 0 if axis == "NS" else 3
             self._signal_clocks[intersection].elapsed = 0.0
         if mode == "adaptive":
@@ -435,7 +433,16 @@ class TrafficEngine:
             if start <= self.time < start + float(event["duration_s"]):
                 self.roads[event["road"]].status = event["status"]
 
-    def _choose_next(self, road: _Road) -> str | None:
+    def _movement_available(self, road: _Road, road_id: str) -> bool:
+        return (
+            self._light_for(road.to, road.heading, road_id) == "green"
+            and self._outgoing_occupancy(road_id) <= 0.8
+            and self._has_space(road_id)
+            and not (self.roads[road_id].heading != road.heading
+                     and self.pedestrians.blocks_turn(road.to, self.roads[road_id].heading))
+        )
+
+    def _choose_next(self, road: _Road, *, green_only: bool = False) -> str | None:
         options = self.out.get(road.to, {})
         choices = []
         for turn, heading in (("straight", road.heading), ("right", RIGHT[road.heading]), ("left", LEFT[road.heading])):
@@ -443,6 +450,10 @@ class TrafficEngine:
             weight = float(road.turns.get(turn, 0))
             if road_id is not None and self.roads[road_id].status != "closed" and weight > 0:
                 choices.append((road_id, weight))
+        if self.mode == "adaptive":
+            preferred = [(road_id, weight) for road_id, weight in choices if self._movement_available(road, road_id)]
+            if preferred or green_only:
+                choices = preferred
         if not choices:
             return None
         value = self.rng.random() * sum(weight for _, weight in choices)
@@ -503,6 +514,12 @@ class TrafficEngine:
                 if road.kind != "exit":
                     if vehicle.next_road is None or self.roads[vehicle.next_road].status == "closed":
                         vehicle.next_road = self._choose_next(road)
+                    if (self.mode == "adaptive" and road.to not in self.transits
+                            and vehicle.pos >= road.length - ROUTE_DECISION_M
+                            and (vehicle.next_road is None or not self._movement_available(road, vehicle.next_road))):
+                        alternative = self._choose_next(road, green_only=True)
+                        if alternative is not None:
+                            vehicle.next_road = alternative
                     next_road = vehicle.next_road
                     can_cross = (
                         self._light_for(road.to, road.heading, next_road) == "green"
@@ -667,6 +684,7 @@ class TrafficEngine:
             }
         return {
             "time_s": round(self.time, 2),
+            "green_wave": self.green_wave,
             "signals": signals,
             "intersections": intersection_metrics,
             **self.pedestrians.state(signals, self.time),
@@ -686,6 +704,7 @@ class TrafficEngine:
         hours = max(self.time, 1e-9) / 3600
         return {
             "model_time_s": round(self.time, 1),
+            **({"green_wave": self.green_wave} if self.green_wave else {}),
             "completed_trips": self.completed,
             "throughput_veh_h": round(self.completed / hours, 1),
             "avg_travel_time_s": round(self.total_travel_s / self.completed, 1) if self.completed else None,
