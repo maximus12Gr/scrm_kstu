@@ -1,4 +1,4 @@
-// FR-18: графики строятся по сохранённым сервером измерениям, в модельном времени.
+// Досалы, FR-18/19/20: сохранённые графики, серверное сравнение режимов и CSV.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -19,6 +19,8 @@
   let request = null, onUnauthorized = () => {}, authenticated = false;
   let scenarios = [], runs = [], currentRun = null, selection = 'current';
   let comparisonSelection = '', comparisonDisplayed = null, comparisonGeneration = 0;
+  let comparisonRunIds = {}, comparisonPending = null, comparisonLastRequested = 0;
+  let comparisonRejectedKey = null;
   let displayed = null, generation = 0, pending = null, lastRequested = 0;
   const charts = new Map();
   const number = value => Number.isFinite(value)
@@ -160,66 +162,75 @@
       if (!groups.has(key)) groups.set(key, {key, scenario: run.scenario, seed: run.seed,
         networkId: run.network_id, runsByMode: new Map(), latestId: 0});
       const group = groups.get(key);
-      if (!group.runsByMode.has(run.mode) || group.runsByMode.get(run.mode).id < run.id) {
-        group.runsByMode.set(run.mode, run);
-      }
+      if (!group.runsByMode.has(run.mode)) group.runsByMode.set(run.mode, []);
+      group.runsByMode.get(run.mode).push(run);
       group.latestId = Math.max(group.latestId, run.id);
     }
-    return [...groups.values()].filter(group => MODE_KEYS.every(mode => group.runsByMode.has(mode)))
-      .sort((a, b) => b.latestId - a.latestId);
+    for (const group of groups.values()) {
+      for (const items of group.runsByMode.values()) items.sort((a, b) => b.id - a.id);
+    }
+    return [...groups.values()].sort((a, b) =>
+      b.runsByMode.size - a.runsByMode.size || b.latestId - a.latestId);
+  }
+
+  function comparisonKey() {
+    return `${comparisonSelection}|${MODE_KEYS.map(mode => comparisonRunIds[mode] || '').join(',')}`;
+  }
+
+  function invalidateComparison() {
+    comparisonGeneration++;
+    if (comparisonPending) comparisonPending.controller.abort();
+    comparisonPending = null;
+    comparisonDisplayed = null;
+    comparisonRejectedKey = null;
+    comparisonLastRequested = 0;
+    $('comparison-message').textContent = '';
+    $('comparison-message').classList.remove('error');
+    $('comparison-panel').setAttribute('aria-busy', 'false');
+    renderComparison();
   }
 
   function rebuildComparisonOptions() {
     const groups = comparisonGroups();
-    const previous = comparisonSelection;
+    const previous = comparisonKey();
     if (!groups.some(group => group.key === comparisonSelection)) comparisonSelection = groups[0]?.key || '';
     const select = $('comparison-group');
     const options = groups.map(group => new Option(
-      `${scenarioName(group.scenario)} · seed ${group.seed} · сеть ${group.networkId}`,
+      `${scenarioName(group.scenario)} · seed ${group.seed} · сеть ${group.networkId} · ${group.runsByMode.size}/3 режима`,
       group.key));
     if (!options.length) options.push(new Option('Для сравнения сохраните три режима с одинаковой ситуацией и seed', ''));
     select.replaceChildren(...options);
     select.value = comparisonSelection;
     select.disabled = !authenticated || !groups.length;
     $('comparison-metric').disabled = !authenticated || !groups.length;
-    if (previous !== comparisonSelection) {
-      comparisonDisplayed = null;
-      renderComparison();
+    const group = groups.find(item => item.key === comparisonSelection);
+    for (const mode of MODE_KEYS) {
+      const items = group?.runsByMode.get(mode) || [];
+      const runSelect = $(`comparison-run-${mode}`);
+      const choices = items.map(run => new Option(`№${run.id} · ${clock(run.model_time_s)} · ${STATUS[run.status]}`, run.id));
+      if (!choices.length) choices.push(new Option('Сохранённого запуска пока нет', ''));
+      if (!items.some(run => run.id === comparisonRunIds[mode])) comparisonRunIds[mode] = items[0]?.id || null;
+      runSelect.replaceChildren(...choices);
+      runSelect.value = comparisonRunIds[mode] || '';
+      runSelect.disabled = !authenticated || !items.length;
     }
+    if (previous !== comparisonKey()) invalidateComparison();
   }
 
-  function average(points, key, horizon) {
-    let weighted = 0, duration = 0;
-    for (let index = 1; index < points.length; index++) {
-      const previous = points[index - 1], point = points[index];
-      if (point.time_s > horizon || point.time_s <= previous.time_s) continue;
-      const start = previous.time_s, end = Math.min(point.time_s, horizon);
-      if (end <= start) continue;
-      if (key === 'throughput_veh_h') {
-        if (Number.isFinite(point[key])) {
-          weighted += point[key] * (end - start);
-          duration += end - start;
-        }
-      } else if (Number.isFinite(previous[key]) && Number.isFinite(point[key])) {
-        const ratio = (end - start) / (point.time_s - start);
-        const endValue = previous[key] + (point[key] - previous[key]) * ratio;
-        weighted += (previous[key] + endValue) * (end - start) / 2;
-        duration += end - start;
-      }
+  function comparisonConclusion(metric) {
+    const items = comparisonDisplayed?.rows || [];
+    if (items.length !== 3 || items.some(item => !Number.isFinite(item.metrics[metric]))) {
+      return 'Для вывода нужны измерения выбранного показателя во всех трёх режимах.';
     }
-    return duration ? weighted / duration : null;
-  }
-
-  function completedTrips(points, horizon) {
-    let completed = 0, foundInterval = false;
-    for (let index = 1; index < points.length; index++) {
-      const previous = points[index - 1], point = points[index];
-      if (point.time_s > horizon) break;
-      if (!Number.isFinite(point.throughput_veh_h)) return null;
-      completed += point.throughput_veh_h * (point.time_s - previous.time_s) / 3600;
-      foundInterval = true;
-    }
-    return foundInterval ? Math.round(completed) : null;
+    const higher = ['avg_speed_kmh', 'throughput_veh_h'].includes(metric);
+    const values = items.map(item => item.metrics[metric]);
+    const best = (higher ? Math.max : Math.min)(...values);
+    const winners = items.filter(item => Math.abs(item.metrics[metric] - best) < 0.0005);
+    const title = METRICS.find(item => item.key === metric).title.toLowerCase();
+    if (winners.length === 3) return `По показателю «${title}» все три режима дали одинаковый результат.`;
+    return `По показателю «${title}» ${higher ? 'выше' : 'ниже'} — лучше. ` +
+      `Лучший результат: ${winners.map(item => MODES[item.run.mode]).join(', ')}. ` +
+      'Вывод относится к выбранной ситуации, seed и общему интервалу.';
   }
 
   function drawComparisonChart() {
@@ -235,6 +246,8 @@
     const maxY = step * 4;
     const y = value => bottom - value / maxY * (bottom - top);
     const nodes = [svgNode('title', {}, `Сравнение: ${METRICS.find(item => item.key === metric).title}`)];
+    nodes.push(svgNode('text', {x: left, y: 16, class: 'chart-label'},
+      METRICS.find(item => item.key === metric).unit));
     for (let tick = 0; tick <= 4; tick++) {
       const yy = y(tick * step);
       nodes.push(svgNode('line', {x1: left, x2: right, y1: yy, y2: yy, class: 'chart-grid'}));
@@ -248,7 +261,8 @@
       const barWidth = 100;
       if (Number.isFinite(value)) {
         nodes.push(svgNode('rect', {x: center - barWidth / 2, y: y(value), width: barWidth,
-          height: Math.max(0, bottom - y(value)), rx: 5, fill: colors[item.run.mode], class: 'comparison-bar'}));
+          height: Math.max(0, bottom - y(value)), rx: 5, fill: colors[item.run.mode],
+          'data-mode': item.run.mode, 'data-value': value, class: 'comparison-bar'}));
         nodes.push(svgNode('text', {x: center, y: y(value) - 8, 'text-anchor': 'middle', class: 'chart-label'},
           number(value)));
       } else {
@@ -262,6 +276,7 @@
       'text-anchor': 'middle', class: 'chart-empty'}, 'Нет данных для выбранного показателя'));
     svg.dataset.metric = metric;
     svg.replaceChildren(...nodes);
+    $('comparison-conclusion').textContent = comparisonDisplayed ? comparisonConclusion(metric) : '';
   }
 
   function renderComparison() {
@@ -269,45 +284,69 @@
     $('comparison-rows').replaceChildren(...rows.map(item => {
       const row = html('tr');
       row.append(html('th', '', `${MODES[item.run.mode]} · №${item.run.id}${item.run.green_wave ? ` · ${item.run.green_wave.intersections.join(' → ')}` : ''}`));
+      row.firstChild.scope = 'row';
+      row.dataset.mode = item.run.mode;
       for (const metric of METRICS) row.append(html('td', '', number(item.metrics[metric.key])));
-      row.append(html('td', '', number(item.completedTrips)));
+      row.append(html('td', '', number(item.completed_trips)));
       return row;
     }));
     $('comparison-export').disabled = !comparisonDisplayed || !rows.length;
     $('comparison-caption').textContent = comparisonDisplayed
-      ? `Средние показатели до ${clock(comparisonDisplayed.horizon)} модельного времени`
+      ? `Средние показатели за 00:00–${clock(comparisonDisplayed.horizon, true)} модельного времени`
       : 'Средние показатели на общем интервале модельного времени';
     drawComparisonChart();
   }
 
-  async function refreshComparison() {
-    if (!visible() || !request || !comparisonSelection) return;
+  async function refreshComparison(force = false) {
+    if (!visible() || !request) return;
     const group = comparisonGroups().find(item => item.key === comparisonSelection);
-    if (!group) return;
+    if (!group) {
+      $('comparison-message').textContent = 'Сначала сохраните запуски: одну ситуацию с одинаковым seed в трёх режимах. После каждого запуска нажмите «Сброс».';
+      return;
+    }
+    const missing = MODE_KEYS.filter(mode => !comparisonRunIds[mode]);
+    if (missing.length) {
+      $('comparison-message').textContent = `Для этой ситуации и seed не хватает режимов: ${missing.map(mode => MODES[mode]).join(', ')}. ` +
+        'Запустите их с теми же настройками, дождитесь измерений и нажмите «Сброс».';
+      return;
+    }
+    const key = comparisonKey();
+    if (!force && comparisonRejectedKey === key) return;
+    if (comparisonPending || (!force && comparisonDisplayed?.key === key) ||
+        (!force && performance.now() - comparisonLastRequested < 2000)) return;
     const token = ++comparisonGeneration;
+    const controller = new AbortController();
+    const task = {controller}; comparisonPending = task;
+    comparisonLastRequested = performance.now();
+    // A new selection must never export the previously selected result.
+    if (comparisonDisplayed?.key !== key) { comparisonDisplayed = null; renderComparison(); }
     $('comparison-message').textContent = 'Загружаем результаты трёх режимов…';
     $('comparison-message').classList.remove('error');
+    $('comparison-panel').setAttribute('aria-busy', 'true');
     try {
-      const results = await Promise.all(MODE_KEYS.map(mode =>
-        request(`/api/runs/${group.runsByMode.get(mode).id}/metrics`)));
-      if (token !== comparisonGeneration || !authenticated || comparisonSelection !== group.key) return;
-      const horizon = Math.min(...results.map(result => result.points.at(-1)?.time_s ?? 0));
-      const rows = results.map(result => ({
-        run: result.run,
-        metrics: Object.fromEntries(METRICS.map(metric =>
-          [metric.key, average(result.points, metric.key, horizon)])),
-        completedTrips: completedTrips(result.points, horizon)
-      }));
-      comparisonDisplayed = {group, horizon, rows};
+      const result = await request('/api/analytics/comparison', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({run_ids: MODE_KEYS.map(mode => comparisonRunIds[mode])}),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+      });
+      if (token !== comparisonGeneration || !authenticated || comparisonKey() !== key) return;
+      comparisonDisplayed = {...result, group, key};
       renderComparison();
-      $('comparison-message').textContent = horizon > 0
-        ? `Одинаковые сеть, ситуация ${scenarioName(group.scenario)} и seed ${group.seed}. ` +
-          `Для честного сравнения использован общий интервал ${clock(horizon)} модельного времени.`
-        : 'В выбранных запусках пока недостаточно измерений для сравнения.';
+      $('comparison-message').textContent = `Одинаковые сеть, ситуация ${scenarioName(group.scenario)}, seed ${group.seed} и исходные настройки. ` +
+        `Общий интервал 00:00–${clock(result.horizon, true)} модельного времени. ${(result.warnings || []).join(' ')}`;
     } catch (error) {
-      if (token !== comparisonGeneration || !authenticated) return;
+      if (token !== comparisonGeneration || controller.signal.aborted || !authenticated) return;
+      if (error.status === 401) { onUnauthorized(); return; }
+      if (error.status === 422) comparisonRejectedKey = key;
+      comparisonDisplayed = null;
+      renderComparison();
       $('comparison-message').textContent = `Не удалось загрузить сравнение: ${error.message}`;
       $('comparison-message').classList.add('error');
+    } finally {
+      if (comparisonPending === task) {
+        comparisonPending = null;
+        $('comparison-panel').setAttribute('aria-busy', 'false');
+      }
     }
   }
 
@@ -325,12 +364,14 @@
 
   function exportComparisonCsv() {
     if (!comparisonDisplayed) return;
-    const {group, horizon, rows} = comparisonDisplayed;
+    const {group, horizon, signature, rows, warnings} = comparisonDisplayed;
     downloadCsv(`comparison-${group.scenario}-seed-${group.seed}.csv`, [
-      ['Ситуация', group.scenario, 'Seed', group.seed, 'Общий интервал, с', horizon],
+      ['Ситуация', group.scenario, 'Seed', group.seed, 'Общий интервал, с', horizon, 'Версия сети', group.networkId],
+      ['Исходные настройки', signature],
       ['Режим', 'Запуск', ...METRICS.map(metric => `${metric.title}, ${metric.unit}`), 'Завершили путь, авто'],
       ...rows.map(item => [MODES[item.run.mode] + (item.run.green_wave ? ` · ${item.run.green_wave.intersections.join(' → ')}` : ''), item.run.id,
-        ...METRICS.map(metric => item.metrics[metric.key]), item.completedTrips])
+        ...METRICS.map(metric => item.metrics[metric.key]), item.completed_trips]),
+      ...(warnings || []).map(warning => ['Примечание', warning])
     ]);
   }
 
@@ -446,17 +487,21 @@
   $('comparison-export').addEventListener('click', exportComparisonCsv);
   $('comparison-group').addEventListener('change', event => {
     comparisonSelection = event.target.value;
-    comparisonDisplayed = null;
-    renderComparison();
-    refreshComparison();
+    comparisonRunIds = {};
+    rebuildComparisonOptions();
+    invalidateComparison(); refreshComparison(true);
+  });
+  for (const mode of MODE_KEYS) $(`comparison-run-${mode}`).addEventListener('change', event => {
+    comparisonRunIds[mode] = Number(event.target.value) || null;
+    invalidateComparison(); refreshComparison(true);
   });
   $('comparison-metric').addEventListener('change', drawComparisonChart);
   $('analytics-data').addEventListener('toggle', renderTable);
   document.querySelector('[data-page="analytics"]').addEventListener('click', () => {
     render(); refresh(true); refreshComparison();
   });
-  document.addEventListener('visibilitychange', () => { if (visible()) refresh(true); });
-  window.addEventListener('online', () => refresh(true));
+  document.addEventListener('visibilitychange', () => { if (visible()) { refresh(true); refreshComparison(true); } });
+  window.addEventListener('online', () => { refresh(true); refreshComparison(true); });
   new ResizeObserver(() => {
   if (visible()) {
     for (const metric of METRICS) drawChart(metric, displayed?.points || []);
@@ -465,20 +510,21 @@
   })
     .observe($('analytics-charts'));
   setInterval(refresh, 1000);
+  setInterval(refreshComparison, 2500);
 
   window.TrafficAnalytics = {
     configure(options) { request = options.request; onUnauthorized = options.onUnauthorized; },
     setUser(user) {
       authenticated = Boolean(user);
       selection = 'current'; currentRun = null; runs = []; scenarios = [];
-      comparisonSelection = ''; comparisonDisplayed = null; comparisonGeneration++;
+      comparisonSelection = ''; comparisonRunIds = {}; invalidateComparison();
       invalidate(); rebuildOptions();
       rebuildComparisonOptions();
       $('analytics-message').textContent = '';
       $('analytics-message').classList.remove('error');
       $('analytics-charts').setAttribute('aria-busy', 'false');
     },
-    setScenarios(items) { scenarios = items; rebuildOptions(); },
+    setScenarios(items) { scenarios = items; rebuildOptions(); rebuildComparisonOptions(); },
     setRuns(items) { runs = items; rebuildOptions(); rebuildComparisonOptions(); refreshComparison(); },
     updateState(message) {
       const changed = currentRun?.id !== message.run?.id;

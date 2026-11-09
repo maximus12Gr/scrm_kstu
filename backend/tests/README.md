@@ -11,6 +11,8 @@
 | [test_persistence.py](test_persistence.py) | Сохранность запусков, схемы и снимков после перезапуска |
 | [test_network_loader.py](test_network_loader.py) | Проверка параметров сети и пешеходного потока |
 | [test_analytics.py](test_analytics.py) | FR-18: ожидание, пропускная способность, интервалы, пропуски данных, полная история, роли и перезапуск процесса |
+| [test_comparison.py](test_comparison.py) | FR-19: общий измеренный интервал, усреднение по времени, отсутствие данных, проверка исходных условий и прав |
+| [test_experiment_provenance.py](test_experiment_provenance.py) | Подписи фактических настроек; изменение параметров на паузе, повторная подготовка и сохранность после перезапуска |
 | [test_traffic_engine.py](test_traffic_engine.py) | Повторяемые сдвиги фаз согласованного режима |
 | [test_api.py](test_api.py) | Пуск, пауза, продолжение, сброс, ускорение и доступ к истории |
 

@@ -2,12 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.analytics import metric_points
+from app.analytics import COMPARISON_MODES, ComparisonError, compare_series, metric_points
 from app.auth import get_current_user, require_roles
 from app.db import get_db
-from app.models import Network, Role, RunState, SimulationRun, User
+from app.models import Network, Role, RunState, RunStatus, SimulationRun, User
 from app.network_loader import get_active_network
-from app.schemas import NetworkOut, RunMetricsOut, RunOut, RunStateOut, SpeedRequest, StartRequest
+from app.schemas import (ComparisonOut, ComparisonRequest, NetworkOut, RunMetricsOut,
+                         RunOut, RunStateOut, SpeedRequest, StartRequest)
 from app.simulation.manager import SimulationError, manager
 
 router = APIRouter(prefix="/api", tags=["Моделирование"])
@@ -136,3 +137,67 @@ def run_metrics(run_id: int, _: User = Depends(get_current_user), db: Session = 
         .execution_options(yield_per=100)
     )
     return {"run": saved_run, "points": metric_points(snapshots)}
+
+
+@router.post("/analytics/comparison", response_model=ComparisonOut,
+             summary="Сравнить три режима на одинаковых сохранённых исходных данных")
+def comparison(req: ComparisonRequest, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    saved_runs = db.scalars(select(SimulationRun).where(SimulationRun.id.in_(req.run_ids))).all()
+    if len(saved_runs) != 3:
+        raise HTTPException(404, "Один из запусков не найден.")
+    if {run.mode for run in saved_runs} != set(COMPARISON_MODES):
+        raise HTTPException(422, "Выберите по одному запуску фиксированного, адаптивного и согласованного режимов.")
+    if any(run.status not in (RunStatus.stopped, RunStatus.completed) for run in saved_runs):
+        raise HTTPException(422, "Сначала завершите или сбросьте все три запуска: их результаты ещё изменяются.")
+    if len({(run.network_id, run.scenario, run.seed) for run in saved_runs}) != 1:
+        raise HTTPException(422, "Сравнение требует одинаковых версии сети, дорожной ситуации и seed.")
+    by_mode = {run.mode: run for run in saved_runs}
+    ordered_runs = [by_mode[mode] for mode in COMPARISON_MODES]
+    series = []
+    signatures = set()
+    for run in ordered_runs:
+        snapshots = db.execute(
+            select(RunState.model_time_s, RunState.state)
+            .where(RunState.run_id == run.id)
+            .order_by(RunState.model_time_s, RunState.id)
+            .execution_options(yield_per=100)
+        )
+
+        def verified_snapshots():
+            for time_s, state in snapshots:
+                experiment = state.get("_experiment") or {}
+                signature = experiment.get("signature")
+                if experiment.get("version") != 1 or not isinstance(signature, str) or not signature:
+                    raise HTTPException(422,
+                        "В старом запуске не сохранены исходные настройки эксперимента. "
+                        "Повторите три режима с одинаковыми ситуацией, seed и настройками.")
+                if experiment.get("changed") is not False:
+                    raise HTTPException(422,
+                        "Во время одного из запусков изменялись настройки. "
+                        "Для сравнения повторите его без изменения настроек.")
+                signatures.add(signature)
+                yield time_s, state
+
+        points = metric_points(verified_snapshots())
+        if not points:
+            raise HTTPException(422, "В одном из запусков нет сохранённых измерений. Повторите этот запуск.")
+        series.append(points)
+    if len(signatures) != 1:
+        raise HTTPException(422,
+            "Исходные настройки запусков различаются. Повторите три режима с одинаковыми настройками.")
+    try:
+        horizon, summaries = compare_series(series)
+    except ComparisonError as error:
+        raise HTTPException(422, str(error)) from error
+    warnings = []
+    if any(any(value is None for value in row["metrics"].values()) for row in summaries):
+        warnings.append("Часть измерений отсутствует. Показатели без полного покрытия общего интервала показаны прочерком.")
+    if any(points[-1]["time_s"] != horizon for points in series):
+        warnings.append("Использована последняя общая сохранённая отметка времени; более поздние снимки исключены.")
+    first = ordered_runs[0]
+    return {
+        "network_id": first.network_id, "scenario": first.scenario, "seed": first.seed,
+        "signature": next(iter(signatures)), "start_s": 0, "end_s": horizon, "horizon": horizon,
+        "rows": [{"run": run, **summary} for run, summary in zip(ordered_runs, summaries)],
+        "warnings": warnings,
+    }

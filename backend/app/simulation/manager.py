@@ -3,7 +3,10 @@
 
 import asyncio
 import contextlib
+import hashlib
+import json
 import logging
+import math
 import time
 from dataclasses import dataclass
 
@@ -53,7 +56,10 @@ class SimulationManager:
         self._subscribers: set[asyncio.Queue] = set()
         self._lock = asyncio.Lock()
         self._last_snapshot_t = -1e9
+        self._next_snapshot_t = 0.0
         self._last_signal_phase: tuple[tuple[str, str, str], ...] = ()
+        self._experiment: dict | None = None
+        self._last_snapshot_experiment: dict | None = None
 
     async def startup(self) -> None:
         """Reset transient state and close runs interrupted by a previous process."""
@@ -66,9 +72,40 @@ class SimulationManager:
         self._subscribers.clear()
         self._lock = asyncio.Lock()
         self._last_snapshot_t = -1e9
+        self._next_snapshot_t = 0.0
+        self._experiment = None
+        self._last_snapshot_experiment = None
         await asyncio.to_thread(self._db_recover_runs)
 
     # ---------- публичные команды ----------
+    @staticmethod
+    def _experiment_parameters(network: dict, scenario: str, seed: int) -> dict:
+        # Mode is the experimental variable; viewing speed cannot change results.
+        # Normalise 15 and 15.0 so saving unchanged settings keeps the same key.
+        def normalise(value):
+            if isinstance(value, dict):
+                return {key: normalise(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [normalise(item) for item in value]
+            if isinstance(value, float) and value.is_integer():
+                return int(value)
+            return value
+
+        parameters = normalise({"network": network, "scenario": scenario, "seed": seed,
+                                "sim_dt": settings.sim_dt, "model": "traffic-60-v1"})
+        signature = hashlib.sha256(json.dumps(parameters, sort_keys=True, ensure_ascii=False,
+                                             separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        return {"version": 1, "signature": signature, "changed": False,
+                "signal_defaults": dict(network["signal_defaults"]), "sim_dt": settings.sim_dt}
+
+    def _state(self) -> dict | None:
+        if self.engine is None:
+            return None
+        state = self.engine.get_state()
+        if self._experiment is not None:
+            state["_experiment"] = dict(self._experiment)
+        return state
+
     @staticmethod
     def _validate_request(network: dict, scenario: str, mode: str, speed: int,
                           green_wave_corridor: list[str] | None = None) -> dict | None:
@@ -100,6 +137,7 @@ class SimulationManager:
             engine = create_engine(network, scenario, seed, mode, green_wave_corridor)
             await self._stop_task()
             self.engine = engine
+            self._experiment = self._experiment_parameters(network, scenario, seed)
             self.run = None
             self.prepared = self._preparation(network_id, scenario, seed, mode, wave)
             self.speed = speed
@@ -120,9 +158,12 @@ class SimulationManager:
                     wave = loaded_wave  # Continue the exact loaded offsets, including legacy defaults.
                 if self.prepared != self._preparation(network_id, scenario, seed, mode, wave):
                     raise SimulationError("Параметры изменены. Загрузите ситуацию заново перед пуском.", 409)
+                if self._experiment != self._experiment_parameters(network, scenario, seed):
+                    raise SimulationError("Настройки сети изменены. Загрузите ситуацию заново перед пуском.", 409)
                 engine = self.engine
             else:
                 engine = create_engine(network, scenario, seed, mode, green_wave_corridor)
+                self._experiment = self._experiment_parameters(network, scenario, seed)
             scenario_config = network["scenarios"][scenario]
             duration = float(scenario_config.get(
                 "duration_s", scenario_config.get("duration_minutes", 60) * 60
@@ -137,6 +178,8 @@ class SimulationManager:
             self.status = "running"
             self._last_signal_phase = engine.signal_signature()
             self._last_snapshot_t = -1e9
+            self._next_snapshot_t = 0.0
+            self._last_snapshot_experiment = None
             await self._save_snapshot()
             self._task = asyncio.create_task(self._loop(), name=f"simulation-run-{run_id}")
             log.info("Запуск %s: сценарий %s, seed %s, ускорение x%s", run_id, scenario, seed, speed)
@@ -175,7 +218,13 @@ class SimulationManager:
     async def set_green_bounds(self, minimum: float, maximum: float) -> None:
         async with self._lock:
             if isinstance(self.engine, TrafficEngine):
+                changed = (self.engine.min_green_s, self.engine.max_green_s) != (minimum, maximum)
                 self.engine.set_green_bounds(minimum, maximum)
+                if changed and self.status in ("prepared", "running", "paused") and self._experiment:
+                    # Keep the flag even if settings are later restored. Such a run
+                    # no longer represents one unchanged experimental condition.
+                    self._experiment = {**self._experiment, "changed": True}
+                    await self._save_snapshot(force=True)
                 await self._broadcast()
 
     async def reset(self) -> dict:
@@ -188,6 +237,7 @@ class SimulationManager:
             self.engine = None
             self.run = None
             self.prepared = None
+            self._experiment = None
             self.status = "idle"
         await self._broadcast()
         return self.status_dict()
@@ -214,7 +264,7 @@ class SimulationManager:
         }
 
     def message(self) -> dict:
-        return {"type": "state", **self.status_dict(), "state": self.engine.get_state() if self.engine else None}
+        return {"type": "state", **self.status_dict(), "state": self._state()}
 
     # ---------- подписчики (WebSocket) ----------
     def subscribe(self) -> asyncio.Queue:
@@ -267,7 +317,7 @@ class SimulationManager:
                             # 100 ms. Publish phase boundaries as well as frames.
                             await self._broadcast()
                             await asyncio.sleep(0)
-                        if self.engine.time - self._last_snapshot_t >= settings.snapshot_interval - 1e-9:
+                        if self.engine.time >= self._next_snapshot_t - 1e-9:
                             await self._save_snapshot()
 
                     if self.engine.finished:
@@ -299,12 +349,17 @@ class SimulationManager:
         if not (self.engine and self.run):
             return
         t = self.engine.time
-        if not force and t - self._last_snapshot_t < settings.snapshot_interval - 1e-9:
+        if not force and t < self._next_snapshot_t - 1e-9:
             return
-        if force and t == self._last_snapshot_t:
-            return
-        await asyncio.to_thread(self._db_save_state, self.run.id, t, self.engine.get_state())
-        self._last_snapshot_t = t
+        if t != self._last_snapshot_t or self._experiment != self._last_snapshot_experiment:
+            await asyncio.to_thread(self._db_save_state, self.run.id, t, self._state())
+            self._last_snapshot_t = t
+            self._last_snapshot_experiment = dict(self._experiment) if self._experiment else None
+        if not force:
+            # Pause/settings/final snapshots are extra observations, not a new
+            # sampling origin. All modes keep common model-time checkpoints.
+            interval = settings.snapshot_interval
+            self._next_snapshot_t = (math.floor((t + 1e-9) / interval) + 1) * interval
 
     # ---------- работа с БД (выполняется в отдельном потоке) ----------
     @staticmethod
