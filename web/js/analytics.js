@@ -268,7 +268,7 @@
     const rows = comparisonDisplayed?.rows || [];
     $('comparison-rows').replaceChildren(...rows.map(item => {
       const row = html('tr');
-      row.append(html('th', '', `${MODES[item.run.mode]} · №${item.run.id}`));
+      row.append(html('th', '', `${MODES[item.run.mode]} · №${item.run.id}${item.run.green_wave ? ` · ${item.run.green_wave.intersections.join(' → ')}` : ''}`));
       for (const metric of METRICS) row.append(html('td', '', number(item.metrics[metric.key])));
       row.append(html('td', '', number(item.completedTrips)));
       return row;
@@ -315,7 +315,8 @@
     if (!displayed) return;
     const run = displayed.run;
     const rows = [
-      ['Запуск', run.id, 'Ситуация', run.scenario, 'Seed', run.seed, 'Режим', MODES[run.mode] || run.mode],
+      ['Запуск', run.id, 'Ситуация', run.scenario, 'Seed', run.seed, 'Режим', MODES[run.mode] || run.mode,
+        'Главная улица', run.green_wave?.intersections.join(' → ') || ''],
       ['Время модели, с', ...METRICS.map(metric => `${metric.title}, ${metric.unit}`)],
       ...displayed.points.map(point => [point.time_s, ...METRICS.map(metric => point[metric.key])])
     ];
@@ -328,7 +329,7 @@
     downloadCsv(`comparison-${group.scenario}-seed-${group.seed}.csv`, [
       ['Ситуация', group.scenario, 'Seed', group.seed, 'Общий интервал, с', horizon],
       ['Режим', 'Запуск', ...METRICS.map(metric => `${metric.title}, ${metric.unit}`), 'Завершили путь, авто'],
-      ...rows.map(item => [MODES[item.run.mode], item.run.id,
+      ...rows.map(item => [MODES[item.run.mode] + (item.run.green_wave ? ` · ${item.run.green_wave.intersections.join(' → ')}` : ''), item.run.id,
         ...METRICS.map(metric => item.metrics[metric.key]), item.completedTrips])
     ]);
   }
@@ -346,7 +347,7 @@
     $('run-details').hidden = false;
     $('run-details').textContent = `Запуск №${run.id} · ${scenarioName(run.scenario)}\nSeed: ${run.seed} · версия сети: ${run.network_id}\n` +
       `Статус: ${STATUS[run.status] || run.status} · время модели: ${clock(run.model_time_s)}\n` +
-      `Режим: ${MODES[run.mode] || run.mode}\n\n${summary}`;
+      `Режим: ${MODES[run.mode] || run.mode}${run.green_wave ? ` · главная улица ${run.green_wave.intersections.join(' → ')}` : ''}\n\n${summary}`;
   }
 
   function render() {
@@ -363,7 +364,7 @@
       return;
     }
     const run = displayed.run;
-    $('analytics-run-title').textContent = `Запуск №${run.id} · ${MODES[run.mode] || run.mode}`;
+    $('analytics-run-title').textContent = `Запуск №${run.id} · ${MODES[run.mode] || run.mode}${run.green_wave ? ` · ${run.green_wave.intersections.join(' → ')}` : ''}`;
     $('analytics-run-meta').textContent = `${scenarioName(run.scenario)} · seed ${run.seed} · ${STATUS[run.status] || run.status} · ` +
       `${points.length} измерений${points.length ? ` · последнее в ${clock(points.at(-1).time_s)}` : ''}`;
     renderSummary(run);

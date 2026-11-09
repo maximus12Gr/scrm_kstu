@@ -44,6 +44,8 @@ def test_actual_vehicle_obeys_its_movement_arrow(engine, destination, allowed):
     congest_south(engine)
     engine._plan_adaptive_signals("I5", engine._signal_clocks["I5"])
     road = engine.roads["I2-I5"]
+    if not allowed:
+        road.turns = {"straight": 1, "left": 0, "right": 0}
     car = _Vehicle(1, road.id, pos=road.length - 0.5, v=10, next_road=destination)
     engine.on_road[road.id] = [car]
     engine.step(0.1)
@@ -57,6 +59,7 @@ def test_actual_vehicle_obeys_its_movement_arrow(engine, destination, allowed):
 def test_free_opposite_direction_really_drives_while_south_waits(engine):
     congest_south(engine)
     engine._plan_adaptive_signals("I5", engine._signal_clocks["I5"])
+    engine.roads["I2-I5"].turns = {"straight": 1, "left": 0, "right": 0}
     for number, incoming, outgoing in ((1, "I2-I5", "I5-I8"), (2, "I8-I5", "I5-I2")):
         road = engine.roads[incoming]
         engine.on_road[incoming] = [_Vehicle(number, incoming, pos=road.length - 0.5, v=10, next_road=outgoing)]
@@ -94,3 +97,81 @@ def test_populated_phase_still_has_yellow_and_all_red_before_cross_axis(engine):
     engine._advance_signal_clocks(1)
     assert engine.signal("I5")["directions"]["E"]["color"] == "green"
     assert engine.signal("I5")["directions"]["N"]["color"] == "red"
+
+
+@pytest.mark.parametrize("heading,incoming,straight,turns", [
+    ("S", "I2-I5", "I5-I8", {"I5-I4", "I5-I6"}),
+    ("N", "I8-I5", "I5-I2", {"I5-I4", "I5-I6"}),
+    ("E", "I4-I5", "I5-I6", {"I5-I2", "I5-I8"}),
+    ("W", "I6-I5", "I5-I4", {"I5-I2", "I5-I8"}),
+])
+def test_existing_straight_route_changes_to_green_turn(engine, heading, incoming, straight, turns):
+    destination = engine.roads[straight]
+    destination.capacity = 1
+    engine.on_road[straight] = [_Vehicle(99, straight, pos=150, stopped=True)]
+    clock = engine._signal_clocks["I5"]
+    clock.phase = 0 if heading in ("N", "S") else 3
+    engine._plan_adaptive_signals("I5", clock)
+    road = engine.roads[incoming]
+    car = _Vehicle(1, incoming, pos=road.length - 0.5, v=10, next_road=straight)
+    engine.on_road[incoming] = [car]
+    assert engine._light_for("I5", heading, straight) == "red"
+    engine.step(0.1)
+    assert engine.transits["I5"].vehicle is car
+    assert engine.transits["I5"].to_road in turns
+
+
+def test_green_turn_with_space_wins_over_other_green_but_full_turn(engine):
+    congest_south(engine)
+    full_turn = engine.roads["I5-I6"]
+    full_turn.capacity = 1
+    engine.on_road[full_turn.id] = [_Vehicle(100, full_turn.id, pos=150)]
+    engine._plan_adaptive_signals("I5", engine._signal_clocks["I5"])
+    road = engine.roads["I2-I5"]
+    car = _Vehicle(1, road.id, pos=road.length - 0.5, v=10, next_road="I5-I8")
+    engine.on_road[road.id] = [car]
+    engine.step(0.1)
+    assert engine.transits["I5"].to_road == "I5-I4"
+
+
+def test_no_green_alternative_means_waiting_instead_of_crossing_red(engine):
+    congest_south(engine)
+    for road_id in ("I5-I4", "I5-I6"):
+        engine.roads[road_id].status = "closed"
+    engine._plan_adaptive_signals("I5", engine._signal_clocks["I5"])
+    road = engine.roads["I2-I5"]
+    car = _Vehicle(1, road.id, pos=road.length - 0.5, v=10, next_road="I5-I8")
+    engine.on_road[road.id] = [car]
+    engine.step(0.1)
+    assert "I5" not in engine.transits
+    assert car in engine.on_road[road.id]
+    assert car.next_road == "I5-I8"
+
+
+def test_permitted_existing_route_is_kept(engine):
+    road = engine.roads["I2-I5"]
+    car = _Vehicle(1, road.id, pos=road.length - 0.5, v=10, next_road="I5-I8")
+    engine.on_road[road.id] = [car]
+    engine.step(0.1)
+    assert engine.transits["I5"].to_road == "I5-I8"
+
+
+def test_yellow_arrows_are_not_selected_as_green_alternatives(engine):
+    congest_south(engine)
+    clock = engine._signal_clocks["I5"]
+    engine._plan_adaptive_signals("I5", clock)
+    clock.phase = 1
+    road = engine.roads["I2-I5"]
+    car = _Vehicle(1, road.id, pos=road.length - 0.5, v=10, next_road="I5-I8")
+    engine.on_road[road.id] = [car]
+    assert engine._choose_next(road, green_only=True) is None
+    engine.step(0.1)
+    assert "I5" not in engine.transits
+
+
+def test_turn_choice_avoids_an_occupied_pedestrian_crossing(engine):
+    congest_south(engine)
+    engine._plan_adaptive_signals("I5", engine._signal_clocks["I5"])
+    road = engine.roads["I2-I5"]
+    engine.pedestrians.crossing["I5-E"] = [object()]
+    assert engine._choose_next(road, green_only=True) == "I5-I4"

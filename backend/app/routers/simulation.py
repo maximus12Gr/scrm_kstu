@@ -41,7 +41,8 @@ async def start(
     net = get_active_network(db)
     if not net:
         raise HTTPException(404, "Сеть не загружена")
-    return await _call(manager.start(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed, user.username))
+    return await _call(manager.start(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed,
+                                    user.username, req.green_wave_corridor))
 
 
 @router.post("/simulation/prepare", summary="Загрузить ситуацию на карту без запуска времени")
@@ -53,7 +54,8 @@ async def prepare(
     net = get_active_network(db)
     if not net:
         raise HTTPException(404, "Сеть не загружена")
-    return await _call(manager.prepare(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed))
+    return await _call(manager.prepare(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed,
+                                      req.green_wave_corridor))
 
 
 @router.post("/simulation/pause", summary="Пауза")

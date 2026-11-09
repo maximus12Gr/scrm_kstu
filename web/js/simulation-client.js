@@ -5,7 +5,7 @@
   const STATUS = {idle: 'Готово к запуску', prepared: 'Ситуация загружена · ожидает пуска', running: 'Моделирование идёт', paused: 'Пауза',
     completed: 'Завершён', stopped: 'Остановлен'};
   const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Зелёная волна'};
-  let network, scenarios = [], latest, connected = false, busy = false, polling = false;
+  let network, scenarios = [], corridors = [], latest, connected = false, busy = false, polling = false;
   let currentUser = null, sessionRevision = 0, runsRevision = 0;
   let selectedSpeed = 1, previousRun, previousStatus, previousPrepared, revision = 0;
   let socket = null, lastStreamAt = 0, retryTimer = null;
@@ -67,12 +67,16 @@
     const status = latest?.status || 'idle', locked = !connected || busy;
     const canControl = ['admin', 'dispatcher'].includes(currentUser?.role);
     const commandLocked = locked || !canControl;
-    $('sim-start').disabled = commandLocked || status === 'running';
+    const coordinated = $('mode').value === 'coordinated';
+    const noCorridor = coordinated && !$('green-wave-corridor').value;
+    $('green-wave-controls').hidden = !coordinated;
+    $('green-wave-corridor').disabled = commandLocked || !coordinated || ['prepared', 'running', 'paused'].includes(status);
+    $('sim-start').disabled = commandLocked || status === 'running' || noCorridor;
     $('sim-start').textContent = status === 'paused' ? 'Продолжить' : 'Пуск';
     $('sim-pause').disabled = commandLocked || status !== 'running';
     $('sim-reset').disabled = commandLocked || status === 'idle';
     for (const id of ['scenario', 'seed', 'mode']) $(id).disabled = commandLocked || ['prepared', 'running', 'paused'].includes(status);
-    $('sim-load').disabled = commandLocked || ['running', 'paused'].includes(status) || !$('demo-preset').value;
+    $('sim-load').disabled = commandLocked || ['running', 'paused'].includes(status) || !$('demo-preset').value || noCorridor;
     $('demo-preset').disabled = commandLocked || ['running', 'paused'].includes(status);
     document.querySelectorAll('[data-speed]').forEach(button => {
       button.disabled = commandLocked;
@@ -83,9 +87,16 @@
     const descriptions = {
       fixed: 'Фиксированный режим · цикл по расписанию',
       adaptive: 'Адаптивный режим · зелёный по спросу и заполненности',
-      coordinated: 'Согласованный режим · зелёная волна I1–I2–I3'
+      coordinated: `Согласованный режим · зелёная волна ${$('green-wave-corridor').value.replaceAll('-', ' → ')}`
     };
     $('mode-description').textContent = descriptions[$('mode').value] || descriptions.fixed;
+    const loadedWave = (latest?.prepared || latest?.run)?.green_wave;
+    const wave = loadedWave && loadedWave.intersections.join('-') === $('green-wave-corridor').value
+      && ['prepared', 'running', 'paused'].includes(status) ? loadedWave
+      : corridors.find(item => item.code === $('green-wave-corridor').value);
+    $('green-wave-description').textContent = wave
+      ? `Сдвиги светофоров по времени проезда: ${wave.intersections.map((node, index) => `${node} +${Number(wave.offsets_s[index].toFixed(1))} с`).join(' · ')}`
+      : 'Нет доступной главной улицы для этой сети.';
   }
 
   async function loadSignalSettings() {
@@ -168,6 +179,9 @@
     if (parameters && (message.prepared || changedRun || ['running', 'paused'].includes(message.status))) {
       $('scenario').value = parameters.scenario; $('seed').value = parameters.seed;
       $('mode').value = parameters.mode;
+      if (parameters.green_wave && (changedRun || changedPrepared)) {
+        $('green-wave-corridor').value = parameters.green_wave.intersections.join('-');
+      }
       if ((changedRun || changedPrepared) && scenarios.find(s => s.code === parameters.scenario)?.demo) $('demo-preset').value = parameters.scenario;
     }
     const description = scenarios.find(s => s.code === parameters?.scenario)?.description;
@@ -182,10 +196,17 @@
     const requestedAt = performance.now();
     try {
       if (!network) {
-        const [loadedNetwork, loadedScenarios] = await Promise.all([request('/api/network'), request('/api/scenarios')]);
+        const [loadedNetwork, loadedScenarios, loadedCorridors] = await Promise.all([
+          request('/api/network'), request('/api/scenarios'), request('/api/green-wave/corridors')]);
         if (requestedRevision !== revision || !currentUser) return;
         network = loadedNetwork;
         scenarios = loadedScenarios;
+        corridors = loadedCorridors;
+        const chosenCorridor = $('green-wave-corridor').value;
+        $('green-wave-corridor').replaceChildren(...corridors.map(item => new Option(item.name, item.code)));
+        const defaultCorridor = network.green_wave?.intersections?.join('-');
+        if (corridors.some(item => item.code === chosenCorridor)) $('green-wave-corridor').value = chosenCorridor;
+        else if (corridors.some(item => item.code === defaultCorridor)) $('green-wave-corridor').value = defaultCorridor;
         const chosenScenario = $('scenario').value, chosenDemo = $('demo-preset').value;
         $('scenario').replaceChildren(...scenarios.map(s => new Option(s.name, s.code)));
         $('scenario').value = scenarios.some(s => s.code === chosenScenario) ? chosenScenario : (scenarios.some(s => s.code === 'S1') ? 'S1' : scenarios[0]?.code || '');
@@ -267,7 +288,8 @@
       $('runs-list').replaceChildren(...runs.map(run => {
         const tr = document.createElement('tr');
         const scenario = scenarios.find(s => s.code === run.scenario)?.name || run.scenario;
-        for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, MODES[run.mode] || run.mode,
+        const modeLabel = (MODES[run.mode] || run.mode) + (run.green_wave ? ` · ${run.green_wave.intersections.join(' → ')}` : '');
+        for (const text of [`№${run.id}`, `${scenario} / ${run.seed}`, modeLabel,
           STATUS[run.status] || run.status,
           clock(run.model_time_s), String(run.summary?.completed_trips ?? '—')]) {
           const td = document.createElement('td'); td.textContent = text; tr.append(td);
@@ -329,12 +351,17 @@
     }
   });
   $('mode').addEventListener('change', controls);
+  $('green-wave-corridor').addEventListener('change', controls);
+  function waveParameters() {
+    return $('mode').value === 'coordinated'
+      ? {green_wave_corridor: $('green-wave-corridor').value.split('-')} : {};
+  }
   $('sim-load').addEventListener('click', () => {
     const seed = Number($('seed').value);
     if (!$('seed').value.trim() || !Number.isInteger(seed) || seed < 0 || seed > 2147483647) {
       $('simulation-error').textContent = 'Seed должен быть целым числом от 0 до 2147483647.'; return;
     }
-    command('prepare', {scenario: $('demo-preset').value, seed, mode: $('mode').value, speed: selectedSpeed});
+    command('prepare', {scenario: $('demo-preset').value, seed, mode: $('mode').value, speed: selectedSpeed, ...waveParameters()});
   });
   $('sim-start').addEventListener('click', () => {
     if (latest?.status === 'paused') return command('resume');
@@ -342,7 +369,7 @@
     if (!$('seed').value.trim() || !Number.isInteger(seed) || seed < 0 || seed > 2147483647) {
       $('simulation-error').textContent = 'Seed должен быть целым числом от 0 до 2147483647.'; return;
     }
-    command('start', {scenario: $('scenario').value, seed, mode: $('mode').value, speed: selectedSpeed});
+    command('start', {scenario: $('scenario').value, seed, mode: $('mode').value, speed: selectedSpeed, ...waveParameters()});
   });
   $('sim-pause').addEventListener('click', () => command('pause'));
   $('sim-reset').addEventListener('click', () => command('reset'));

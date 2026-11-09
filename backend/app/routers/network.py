@@ -7,6 +7,7 @@ from app.models import Network, Role, User
 from app.network_loader import get_active_network
 from app.schemas import NetworkOut, ScenarioOut, SignalBoundsRequest
 from app.simulation.manager import manager
+from app.simulation.green_wave import available_corridors
 
 router = APIRouter(prefix="/api", tags=["Сеть"])
 
@@ -42,6 +43,14 @@ def _signal_bounds(net: Network) -> dict:
         "min_green_s": float(defaults.get("min_green_s", 15)),
         "max_green_s": float(defaults.get("max_green_s", 60)),
     }
+
+
+@router.get("/green-wave/corridors", summary="Главные улицы и направления зелёной волны")
+def green_wave_corridors(_: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    net = get_active_network(db)
+    if not net:
+        raise HTTPException(404, "Сеть не загружена")
+    return available_corridors(net.raw)
 
 
 @router.get("/settings/signals", summary="Пределы длительности зелёного сигнала")
