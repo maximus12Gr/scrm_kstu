@@ -34,7 +34,7 @@ def test_controls_drive_model_and_save_run(live_page):
     page.wait_for_function("document.querySelectorAll('#network .car').length > 0")
     page.locator(".junction").nth(4).locator('circle').first.click()
     assert "Фиксированный" in page.locator("#details").inner_text()
-    assert page.locator(".traffic-signal-lamp.light-active").count() == 18
+    assert page.locator(".traffic-signal-lamp.light-active").count() == 36
     pause(page)
     frozen_time, frozen_positions = page.locator("#model-time").inner_text(), transforms(page)
     page.wait_for_timeout(800)
@@ -108,8 +108,15 @@ def assert_lamps_match_backend(page):
     message = page.request.get("/api/simulation/state").json()
     signal = message["state"]["signals"]["I5"]
     active = page.locator('.traffic-signal-lamp.light-active[data-intersection="I5"]').evaluate_all(
-        "els => els.map(e => [e.getAttribute('data-direction'), e.getAttribute('data-color')])")
-    assert sorted(active) == sorted([["NS", signal["ns"]], ["EW", signal["ew"]]])
+        "els => els.map(e => [e.closest('.traffic-signal').dataset.heading, e.dataset.color])")
+    assert sorted(active) == sorted(
+        [[heading, direction["color"]] for heading, direction in signal["directions"].items()])
+    arrows = page.locator('.traffic-turn[data-intersection="I5"]').evaluate_all(
+        "els => els.map(e => [e.dataset.heading, e.dataset.turn, e.dataset.color])")
+    assert sorted(arrows) == sorted(
+        [[heading, turn, movement["color"]]
+         for heading, direction in signal["directions"].items()
+         for turn, movement in direction["movements"].items()])
     return signal
 
 

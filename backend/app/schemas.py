@@ -109,3 +109,39 @@ class MetricPointOut(BaseModel):
 class RunMetricsOut(BaseModel):
     run: RunOut
     points: list[MetricPointOut]
+
+
+class ComparisonRequest(BaseModel):
+    run_ids: list[int] = Field(min_length=3, max_length=3)
+
+    @model_validator(mode="after")
+    def distinct_runs(self):
+        if len(set(self.run_ids)) != 3 or any(value <= 0 for value in self.run_ids):
+            raise ValueError("Укажите три разных положительных ID запусков.")
+        return self
+
+
+class ComparisonValuesOut(BaseModel):
+    queue_vehicles: float | None
+    avg_wait_s: float | None
+    avg_speed_kmh: float | None
+    throughput_veh_h: float | None
+
+
+class ComparisonRowOut(BaseModel):
+    run: RunOut
+    metrics: ComparisonValuesOut
+    completed_trips: int | None
+    coverage_s: dict[str, float]
+
+
+class ComparisonOut(BaseModel):
+    network_id: int
+    scenario: str
+    seed: int
+    signature: str
+    start_s: float
+    end_s: float
+    horizon: float
+    rows: list[ComparisonRowOut]
+    warnings: list[str]
