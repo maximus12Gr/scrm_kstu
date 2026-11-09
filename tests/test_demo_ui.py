@@ -80,9 +80,12 @@ def test_opposite_lights_and_turn_arrows_match_real_server(live_page, tmp_path):
     page.screenshot(path=str(tmp_path / 'directional-desktop.png'), full_page=True)
     page.locator('#sim-start').click()
     page.wait_for_function("!document.getElementById('sim-pause').disabled && document.getElementById('model-time').textContent !== '00:00'")
+    page.wait_for_function("['I5-I4', 'I5-I6'].includes(document.querySelector('#network .car[data-vehicle-id=\"1\"]')?.dataset.road)")
     page.locator('#sim-pause').click()
     page.wait_for_function("document.getElementById('simulation-status').textContent === 'Пауза' && !document.getElementById('sim-start').disabled")
-    signal = page.request.get('/api/simulation/state').json()['state']['signals']['I5']
+    state = page.request.get('/api/simulation/state').json()['state']
+    assert next(car for car in state['vehicles'] if car['id'] == 1)['road'] in ('I5-I4', 'I5-I6')
+    signal = state['signals']['I5']
     for heading, direction in signal['directions'].items():
         assert page.locator(f'.traffic-signal[data-intersection="I5"][data-heading="{heading}"]').get_attribute('data-signal') == direction['color']
         for turn, movement in direction['movements'].items():

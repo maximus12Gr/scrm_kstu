@@ -18,6 +18,7 @@ from app.models import RunState, RunStatus, SimulationRun, utcnow
 from app.simulation import create_engine
 from app.simulation.engine import SimulationEngine
 from app.simulation.traffic_engine import TrafficEngine
+from app.simulation.green_wave import resolve_green_wave
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class RunInfo:
     seed: int
     duration_s: float
     network_id: int | None = None
+    green_wave: dict | None = None
 
 
 class SimulationManager:
@@ -105,56 +107,73 @@ class SimulationManager:
         return state
 
     @staticmethod
-    def _validate_request(network: dict, scenario: str, mode: str, speed: int) -> None:
+    def _validate_request(network: dict, scenario: str, mode: str, speed: int,
+                          green_wave_corridor: list[str] | None = None) -> dict | None:
         if mode not in ALLOWED_MODES:
             raise SimulationError(f"Неизвестный режим '{mode}'")
         if speed not in ALLOWED_SPEEDS:
             raise SimulationError(f"Допустимое ускорение: {ALLOWED_SPEEDS}")
         if scenario not in network["scenarios"]:
             raise SimulationError(f"Неизвестный сценарий '{scenario}'")
+        if green_wave_corridor is not None and mode != "coordinated":
+            raise SimulationError("Выбор главной улицы доступен в режиме «Зелёная волна».")
+        try:
+            return resolve_green_wave(network, green_wave_corridor) if mode == "coordinated" else None
+        except ValueError as error:
+            raise SimulationError(str(error)) from error
+
+    @staticmethod
+    def _preparation(network_id, scenario, seed, mode, wave):
+        return {"network_id": network_id, "scenario": scenario, "seed": seed, "mode": mode,
+                **({"green_wave": wave} if wave else {})}
 
     async def prepare(self, network_id: int, network: dict, scenario: str, seed: int,
-                      mode: str = "fixed", speed: int = 1) -> dict:
+                      mode: str = "fixed", speed: int = 1,
+                      green_wave_corridor: list[str] | None = None) -> dict:
         async with self._lock:
             if self.status in ("running", "paused"):
                 raise SimulationError("Сначала сбросьте текущий запуск.", 409)
-            self._validate_request(network, scenario, mode, speed)
-            engine = create_engine(network, scenario, seed, mode)
+            wave = self._validate_request(network, scenario, mode, speed, green_wave_corridor)
+            engine = create_engine(network, scenario, seed, mode, green_wave_corridor)
             await self._stop_task()
             self.engine = engine
             self._experiment = self._experiment_parameters(network, scenario, seed)
             self.run = None
-            self.prepared = {"network_id": network_id, "scenario": scenario, "seed": seed, "mode": mode}
+            self.prepared = self._preparation(network_id, scenario, seed, mode, wave)
             self.speed = speed
             self.status = "prepared"
         await self._broadcast()
         return self.status_dict()
 
     async def start(self, network_id: int, network: dict, scenario: str, seed: int,
-                    mode: str = "fixed", speed: int = 1, user: str | None = None) -> dict:
+                    mode: str = "fixed", speed: int = 1, user: str | None = None,
+                    green_wave_corridor: list[str] | None = None) -> dict:
         async with self._lock:
             if self.status in ("running", "paused"):
                 raise SimulationError("Моделирование уже запущено. Сначала сбросьте его.", 409)
-            self._validate_request(network, scenario, mode, speed)
+            wave = self._validate_request(network, scenario, mode, speed, green_wave_corridor)
             if self.status == "prepared":
-                if self.prepared != {"network_id": network_id, "scenario": scenario, "seed": seed, "mode": mode}:
+                loaded_wave = (self.prepared or {}).get("green_wave")
+                if wave and loaded_wave and wave["intersections"] == loaded_wave["intersections"]:
+                    wave = loaded_wave  # Continue the exact loaded offsets, including legacy defaults.
+                if self.prepared != self._preparation(network_id, scenario, seed, mode, wave):
                     raise SimulationError("Параметры изменены. Загрузите ситуацию заново перед пуском.", 409)
                 if self._experiment != self._experiment_parameters(network, scenario, seed):
                     raise SimulationError("Настройки сети изменены. Загрузите ситуацию заново перед пуском.", 409)
                 engine = self.engine
             else:
-                engine = create_engine(network, scenario, seed, mode)
+                engine = create_engine(network, scenario, seed, mode, green_wave_corridor)
                 self._experiment = self._experiment_parameters(network, scenario, seed)
             scenario_config = network["scenarios"][scenario]
             duration = float(scenario_config.get(
                 "duration_s", scenario_config.get("duration_minutes", 60) * 60
             ))
             run_id = await asyncio.to_thread(
-                self._db_create_run, network_id, scenario, mode, seed, speed, duration, user
+                self._db_create_run, network_id, scenario, mode, seed, speed, duration, user, wave
             )
             self.engine = engine
             self.prepared = None
-            self.run = RunInfo(run_id, scenario, mode, seed, duration, network_id=network_id)
+            self.run = RunInfo(run_id, scenario, mode, seed, duration, network_id=network_id, green_wave=wave)
             self.speed = speed
             self.status = "running"
             self._last_signal_phase = engine.signal_signature()
@@ -238,6 +257,7 @@ class SimulationManager:
             "run": None if not self.run else {
                 "id": self.run.id, "scenario": self.run.scenario, "mode": self.run.mode,
                 "network_id": self.run.network_id,
+                "green_wave": self.run.green_wave,
                 "seed": self.run.seed, "duration_s": self.run.duration_s,
                 "model_time_s": round(self.engine.time, 2) if self.engine else None,
             },
@@ -360,14 +380,17 @@ class SimulationManager:
                     run.model_time_s = saved.model_time_s
                     run.summary.update(saved.state.get("stats", {}))
                     run.summary["model_time_s"] = saved.model_time_s
+                    if saved.state.get("green_wave"):
+                        run.summary["green_wave"] = saved.state["green_wave"]
             db.commit()
 
     @staticmethod
-    def _db_create_run(network_id, scenario, mode, seed, speed, duration, user) -> int:
+    def _db_create_run(network_id, scenario, mode, seed, speed, duration, user, wave=None) -> int:
         with SessionLocal() as db:
             run = SimulationRun(
                 network_id=network_id, scenario=scenario, mode=mode, seed=seed, speed=speed,
                 duration_s=duration, status=RunStatus.running, started_by=user,
+                summary={"green_wave": wave} if wave else None,
             )
             db.add(run)
             db.commit()

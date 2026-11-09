@@ -25,6 +25,7 @@ class StartRequest(BaseModel):
     seed: int = Field(42, ge=0, description="Одинаковый seed — одинаковый результат")
     mode: str = Field("fixed", examples=["fixed"])
     speed: int = Field(1, examples=[1, 5, 10])
+    green_wave_corridor: list[str] | None = Field(None, min_length=2, max_length=9)
 
 
 class SpeedRequest(BaseModel):
@@ -60,6 +61,7 @@ class NetworkOut(BaseModel):
     loaded_at: datetime
     turn_probabilities: dict
     signal_defaults: dict
+    green_wave: dict | None = Field(default=None, validation_alias=AliasPath("raw", "green_wave"))
     pedestrian_defaults: dict | None = Field(
         default=None, validation_alias=AliasPath("raw", "pedestrian_defaults")
     )
@@ -90,6 +92,7 @@ class RunOut(BaseModel):
     created_at: datetime
     finished_at: datetime | None
     summary: dict | None
+    green_wave: dict | None = Field(default=None, validation_alias=AliasPath("summary", "green_wave"))
 
 
 class RunStateOut(BaseModel):
