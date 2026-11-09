@@ -92,6 +92,14 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 #network{max-width:none;aspect-ratio:1440/1200;touch-action:pan-y}.car{pointer-events:none}.car rect,.car path{vector-effect:non-scaling-stroke}.car{filter:drop-shadow(0 1px 1px #0004)}
 @media(max-width:620px){.map-toolbar{align-items:flex-start;flex-direction:column}.live-metrics{gap:6px}.live-metrics>span{font-size:11px;padding:6px 9px}.live-metrics strong{font-size:14px;margin-left:4px}}
 
+.demo-controls{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;background:#f0f8f6;border:1px solid #c7ded8;border-radius:10px;padding:14px;margin:18px 0}
+.demo-controls label{display:flex;flex-direction:column;gap:6px;color:#234251;font-size:12px;flex:1;min-width:200px}
+.demo-controls select{width:100%;padding:9px 12px;border:1px solid #b9d1ca;border-radius:6px;background:white;color:#234251;font:inherit;font-size:14px}
+.demo-controls button{padding:10px 16px;border:1px solid #008579;border-radius:6px;background:white;color:#006c61;font:inherit;cursor:pointer}
+.demo-controls p{flex-basis:100%;margin:0;color:#526977;font-size:12px;line-height:1.6}
+#demo-description:empty{display:none}#demo-description{line-height:1.6}
+@media(max-width:620px){.demo-controls{align-items:stretch;flex-direction:column}.demo-controls label{min-width:0}}
+
 /* FR-18 — сохранённые измерения текущего или выбранного запуска. */
 .analytics-breadcrumb{display:flex;align-items:center;gap:9px;margin:0 0 16px;color:#7a8c98;font-size:12px}
 .analytics-breadcrumb strong{color:#234251;font-weight:650}

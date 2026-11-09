@@ -2,12 +2,12 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const STATUS = {idle: 'Готово к запуску', running: 'Моделирование идёт', paused: 'Пауза',
+  const STATUS = {idle: 'Готово к запуску', prepared: 'Ситуация загружена · ожидает пуска', running: 'Моделирование идёт', paused: 'Пауза',
     completed: 'Завершён', stopped: 'Остановлен'};
   const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Зелёная волна'};
   let network, scenarios = [], latest, connected = false, busy = false, polling = false;
   let currentUser = null, sessionRevision = 0, runsRevision = 0;
-  let selectedSpeed = 1, previousRun, previousStatus, revision = 0;
+  let selectedSpeed = 1, previousRun, previousStatus, previousPrepared, revision = 0;
   let socket = null, lastStreamAt = 0, retryTimer = null;
   const events = [];
 
@@ -55,6 +55,7 @@
       latest = undefined;
       previousRun = undefined;
       previousStatus = undefined;
+      previousPrepared = undefined;
       $('runs-list').replaceChildren();
       $('runs-message').textContent = '';
       if (socket) { socket.close(); socket = null; }
@@ -70,7 +71,9 @@
     $('sim-start').textContent = status === 'paused' ? 'Продолжить' : 'Пуск';
     $('sim-pause').disabled = commandLocked || status !== 'running';
     $('sim-reset').disabled = commandLocked || status === 'idle';
-    for (const id of ['scenario', 'seed', 'mode']) $(id).disabled = commandLocked || ['running', 'paused'].includes(status);
+    for (const id of ['scenario', 'seed', 'mode']) $(id).disabled = commandLocked || ['prepared', 'running', 'paused'].includes(status);
+    $('sim-load').disabled = commandLocked || ['running', 'paused'].includes(status) || !$('demo-preset').value;
+    $('demo-preset').disabled = commandLocked || ['running', 'paused'].includes(status);
     document.querySelectorAll('[data-speed]').forEach(button => {
       button.disabled = commandLocked;
       button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === selectedSpeed));
@@ -115,10 +118,11 @@
         y: 160 + (n.y - minY) / (maxY - minY || 1) * 880, boundary: n.type !== 'intersection',
         mode: live?.signals[n.code]?.mode || 'fixed', phase: signalPhase(live?.signals[n.code]),
         ns: live?.signals[n.code]?.ns || 'red', ew: live?.signals[n.code]?.ew || 'red',
+        directions: live?.signals[n.code]?.directions,
         remaining_s: live?.signals[n.code]?.remaining_s,
         recommended: {nsGreen: live?.signals[n.code]?.ns_green_s ?? network.signal_defaults.green_s,
           ewGreen: live?.signals[n.code]?.ew_green_s ?? network.signal_defaults.green_s},
-        metrics: live?.intersections?.[n.code]})),
+        metrics: live?.intersections?.[n.code], decision: live?.signals[n.code]?.decision})),
       roads: network.roads.map(r => {
         const road = live?.roads[r.code], speeds = vehicleSpeeds.get(r.code) || [];
         return {id: r.code, from: r.from_node, to: r.to_node, capacity: r.capacity_veh, length_m: r.length_m,
@@ -138,13 +142,16 @@
 
   function apply(message) {
     const changedRun = message.run?.id !== previousRun;
-    if (changedRun) window.TrafficMap.resetHistory();
+    const preparedSignature = JSON.stringify(message.prepared);
+    const changedPrepared = preparedSignature !== previousPrepared;
+    if (changedRun || changedPrepared) window.TrafficMap.resetHistory();
     if (message.status !== previousStatus || changedRun) {
       events.unshift({level: 'info', text: `${STATUS[message.status]}${message.run ? ` · запуск №${message.run.id}` : ''}`,
         time: clock(message.run?.model_time_s)});
       events.splice(30);
     }
     previousRun = message.run?.id; previousStatus = message.status;
+    previousPrepared = preparedSignature;
     latest = message; selectedSpeed = message.speed;
     window.TrafficAnalytics.updateState(message);
     connected = true;
@@ -157,10 +164,14 @@
     $('live-stopped').textContent = stats.stopped ?? 0;
     $('live-ped-waiting').textContent = stats.pedestrians_waiting ?? (message.state?.pedestrians || []).filter(p => p.status === 'waiting').length;
     $('live-ped-crossing').textContent = stats.pedestrians_crossing ?? (message.state?.pedestrians || []).filter(p => p.status === 'crossing').length;
-    if (message.run && (changedRun || ['running', 'paused'].includes(message.status))) {
-      $('scenario').value = message.run.scenario; $('seed').value = message.run.seed;
-      $('mode').value = message.run.mode;
+    const parameters = message.prepared || message.run;
+    if (parameters && (message.prepared || changedRun || ['running', 'paused'].includes(message.status))) {
+      $('scenario').value = parameters.scenario; $('seed').value = parameters.seed;
+      $('mode').value = parameters.mode;
+      if ((changedRun || changedPrepared) && scenarios.find(s => s.code === parameters.scenario)?.demo) $('demo-preset').value = parameters.scenario;
     }
+    const description = scenarios.find(s => s.code === parameters?.scenario)?.description;
+    $('demo-description').textContent = description || '';
     controls();
   }
 
@@ -175,7 +186,11 @@
         if (requestedRevision !== revision || !currentUser) return;
         network = loadedNetwork;
         scenarios = loadedScenarios;
+        const chosenScenario = $('scenario').value, chosenDemo = $('demo-preset').value;
         $('scenario').replaceChildren(...scenarios.map(s => new Option(s.name, s.code)));
+        $('scenario').value = scenarios.some(s => s.code === chosenScenario) ? chosenScenario : (scenarios.some(s => s.code === 'S1') ? 'S1' : scenarios[0]?.code || '');
+        $('demo-preset').replaceChildren(...scenarios.filter(s => s.demo).map(s => new Option(s.name, s.code)));
+        if (scenarios.some(s => s.demo && s.code === chosenDemo)) $('demo-preset').value = chosenDemo;
         window.TrafficAnalytics.setScenarios(scenarios);
       }
       const message = await request('/api/simulation/state');
@@ -314,6 +329,13 @@
     }
   });
   $('mode').addEventListener('change', controls);
+  $('sim-load').addEventListener('click', () => {
+    const seed = Number($('seed').value);
+    if (!$('seed').value.trim() || !Number.isInteger(seed) || seed < 0 || seed > 2147483647) {
+      $('simulation-error').textContent = 'Seed должен быть целым числом от 0 до 2147483647.'; return;
+    }
+    command('prepare', {scenario: $('demo-preset').value, seed, mode: $('mode').value, speed: selectedSpeed});
+  });
   $('sim-start').addEventListener('click', () => {
     if (latest?.status === 'paused') return command('resume');
     const seed = Number($('seed').value);

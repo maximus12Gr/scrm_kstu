@@ -44,7 +44,8 @@ class SimulationManager:
     def __init__(self) -> None:
         self.engine: SimulationEngine | None = None
         self.run: RunInfo | None = None
-        self.status: str = "idle"  # idle | running | paused | completed
+        self.prepared: dict | None = None
+        self.status: str = "idle"  # idle | prepared | running | paused | completed
         self.speed: int = 1
         self._task: asyncio.Task | None = None
         self._subscribers: set[asyncio.Queue] = set()
@@ -56,6 +57,7 @@ class SimulationManager:
         """Reset transient state and close runs interrupted by a previous process."""
         self.engine = None
         self.run = None
+        self.prepared = None
         self.status = "idle"
         self.speed = 1
         self._task = None
@@ -65,19 +67,43 @@ class SimulationManager:
         await asyncio.to_thread(self._db_recover_runs)
 
     # ---------- публичные команды ----------
+    @staticmethod
+    def _validate_request(network: dict, scenario: str, mode: str, speed: int) -> None:
+        if mode not in ALLOWED_MODES:
+            raise SimulationError(f"Неизвестный режим '{mode}'")
+        if speed not in ALLOWED_SPEEDS:
+            raise SimulationError(f"Допустимое ускорение: {ALLOWED_SPEEDS}")
+        if scenario not in network["scenarios"]:
+            raise SimulationError(f"Неизвестный сценарий '{scenario}'")
+
+    async def prepare(self, network_id: int, network: dict, scenario: str, seed: int,
+                      mode: str = "fixed", speed: int = 1) -> dict:
+        async with self._lock:
+            if self.status in ("running", "paused"):
+                raise SimulationError("Сначала сбросьте текущий запуск.", 409)
+            self._validate_request(network, scenario, mode, speed)
+            engine = create_engine(network, scenario, seed, mode)
+            await self._stop_task()
+            self.engine = engine
+            self.run = None
+            self.prepared = {"network_id": network_id, "scenario": scenario, "seed": seed, "mode": mode}
+            self.speed = speed
+            self.status = "prepared"
+        await self._broadcast()
+        return self.status_dict()
+
     async def start(self, network_id: int, network: dict, scenario: str, seed: int,
                     mode: str = "fixed", speed: int = 1, user: str | None = None) -> dict:
         async with self._lock:
             if self.status in ("running", "paused"):
                 raise SimulationError("Моделирование уже запущено. Сначала сбросьте его.", 409)
-            if mode not in ALLOWED_MODES:
-                raise SimulationError(f"Режим '{mode}' пока не поддерживается. Доступно: {ALLOWED_MODES}")
-            if speed not in ALLOWED_SPEEDS:
-                raise SimulationError(f"Допустимое ускорение: {ALLOWED_SPEEDS}")
-            if scenario not in network["scenarios"]:
-                raise SimulationError(f"Неизвестный сценарий '{scenario}'")
-
-            engine = create_engine(network, scenario, seed, mode)
+            self._validate_request(network, scenario, mode, speed)
+            if self.status == "prepared":
+                if self.prepared != {"network_id": network_id, "scenario": scenario, "seed": seed, "mode": mode}:
+                    raise SimulationError("Параметры изменены. Загрузите ситуацию заново перед пуском.", 409)
+                engine = self.engine
+            else:
+                engine = create_engine(network, scenario, seed, mode)
             scenario_config = network["scenarios"][scenario]
             duration = float(scenario_config.get(
                 "duration_s", scenario_config.get("duration_minutes", 60) * 60
@@ -86,6 +112,7 @@ class SimulationManager:
                 self._db_create_run, network_id, scenario, mode, seed, speed, duration, user
             )
             self.engine = engine
+            self.prepared = None
             self.run = RunInfo(run_id, scenario, mode, seed, duration, network_id=network_id)
             self.speed = speed
             self.status = "running"
@@ -141,6 +168,7 @@ class SimulationManager:
                 await asyncio.to_thread(self._db_finish_run, RunStatus.stopped)
             self.engine = None
             self.run = None
+            self.prepared = None
             self.status = "idle"
         await self._broadcast()
         return self.status_dict()
@@ -155,6 +183,7 @@ class SimulationManager:
         return {
             "status": self.status,
             "speed": self.speed,
+            "prepared": self.prepared,
             "allowed_speeds": list(ALLOWED_SPEEDS),
             "run": None if not self.run else {
                 "id": self.run.id, "scenario": self.run.scenario, "mode": self.run.mode,

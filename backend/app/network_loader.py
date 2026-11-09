@@ -170,6 +170,21 @@ def validate_network(data: dict) -> None:
 
         for code, scenario in data["scenarios"].items():
             _number(scenario.get("duration_s", 3600), f"Сценарий {code}: длительность", positive=True)
+            queued_roads = set()
+            for queue in scenario.get("initial_queues", []):
+                road_id = queue.get("road")
+                if road_id not in road_ids or road_id in queued_roads:
+                    raise NetworkFileError(f"Сценарий {code}: неизвестная или повторная дорога расстановки")
+                queued_roads.add(road_id)
+                road = next(road for road in data["roads"] if road["id"] == road_id)
+                count = queue.get("count")
+                capacity = min(road.get("capacity_veh", int(road["length_m"] // 7)), int(road["length_m"] // 7))
+                if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= capacity:
+                    raise NetworkFileError(f"Сценарий {code}: очередь не помещается на дороге {road_id}")
+                _number(queue.get("wait_s", 0), f"Сценарий {code}: ожидание", nonnegative=True)
+            for intersection, axis in scenario.get("initial_signal_axes", {}).items():
+                if intersection not in {node["id"] for node in data["nodes"] if node["type"] == "intersection"} or axis not in ("NS", "EW"):
+                    raise NetworkFileError(f"Сценарий {code}: некорректная начальная фаза")
             for gate, rate in scenario.get("entry_rates_veh_h", {}).items():
                 if gate not in entries:
                     raise NetworkFileError(f"Сценарий {code}: неизвестный въезд {gate}")

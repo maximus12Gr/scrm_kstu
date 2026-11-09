@@ -251,7 +251,7 @@
     const data = {
       id: node.id, level: info.level, worst: info.worst, speed: info.avgSpeed, phase: node.phase, mode: node.mode, rec: node.recommended,
       remaining: Math.ceil(node.remaining_s), crossings: (state.crosswalks || []).filter(c => c.intersection === node.id),
-      metrics: node.metrics,
+      metrics: node.metrics, decision: node.decision, directions: node.directions,
       rows: info.approaches.map(a => [a.dir, a.road.from, a.road.status, a.road.queue, a.road.capacity, a.level, a.cars]),
       hist: history.get(node.id) || []
     };
@@ -286,13 +286,28 @@
     }
     fact('Средняя скорость', info.avgSpeed === null ? 'нет данных' : `${Math.round(info.avgSpeed)} км/ч`);
     const rec = node.recommended;
-    fact('Рекомендуемый зелёный', rec && Number.isFinite(rec.nsGreen) && Number.isFinite(rec.ewGreen)
+    fact('Назначенный зелёный', rec && Number.isFinite(rec.nsGreen) && Number.isFinite(rec.ewGreen)
       ? `Север–Юг ${rec.nsGreen} с · Восток–Запад ${rec.ewGreen} с` : 'нет данных');
     for (const [axis, label] of [['NS', 'Север–Юг'], ['EW', 'Восток–Запад']]) {
       const metric = node.metrics?.[axis];
       if (metric) {
         fact(`Ожидают · ${label}`, `${metric.queue} авто · среднее ожидание ${metric.avg_wait_s} с`);
         fact(`Скорость · ${label}`, `${metric.avg_speed_kmh} км/ч · заполненность дальше ${Math.round(metric.downstream_occupancy * 100)} %`);
+        const decision = node.decision?.[axis];
+        if (decision && node.mode === 'adaptive') {
+          fact(`Расчёт сейчас · ${label}`, `нагрузка ${decision.demand} → ${decision.green_s} с${decision.downstream_limited ? ' · сокращено: дорога дальше заполнена >80 %' : ''}`);
+        }
+      }
+    }
+    if (node.mode === 'adaptive' && node.directions) {
+      const colors = {red: 'красный', yellow: 'жёлтый', green: 'зелёный'};
+      for (const [heading, label] of [['N', '↑ На север'], ['S', '↓ На юг'], ['E', '→ На восток'], ['W', '← На запад']]) {
+        const movements = node.directions[heading]?.movements;
+        if (!movements) continue;
+        fact(label, [['left', 'Налево'], ['straight', 'Прямо'], ['right', 'Направо']].map(([turn, name]) => {
+          const movement = movements[turn];
+          return `${name}: ${colors[movement.color]}${movement.green_s ? ` (${movement.green_s} с)` : ''}${movement.blocked ? ' · дорога дальше занята' : ''}`;
+        }).join(' · '));
       }
     }
 

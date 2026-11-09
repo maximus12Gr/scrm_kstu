@@ -71,6 +71,8 @@ class ScenarioOut(BaseModel):
     code: str
     name: str
     duration_s: float
+    description: str = ""
+    demo: bool = False
 
 
 class RunOut(BaseModel):

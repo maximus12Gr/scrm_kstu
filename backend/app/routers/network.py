@@ -29,6 +29,8 @@ def scenarios(_: User = Depends(get_current_user), db: Session = Depends(get_db)
             code=code,
             name=sc["name"],
             duration_s=sc.get("duration_s", sc.get("duration_minutes", 60) * 60),
+            description=sc.get("description", ""),
+            demo=bool(sc.get("initial_queues")),
         )
         for code, sc in net.scenarios.items()
     ]
