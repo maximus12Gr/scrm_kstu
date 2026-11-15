@@ -109,7 +109,7 @@ class PedestrianModel:
         crossing = self.crosswalks[key]
         signal = signals[crossing["intersection"]]
         axis = crossing["axis"].lower()
-        if not self.enabled or signal[axis] != "green":
+        if not self.enabled or signal.get("pedestrian_hold") or signal[axis] != "green":
             return "stop"
         if key in self._blocked_crosswalks:
             return "clearance"

@@ -175,8 +175,8 @@ def comparison(req: ComparisonRequest, _: User = Depends(get_current_user), db: 
                         "Повторите три режима с одинаковыми ситуацией, seed и настройками.")
                 if experiment.get("changed") is not False:
                     raise HTTPException(422,
-                        "Во время одного из запусков изменялись настройки. "
-                        "Для сравнения повторите его без изменения настроек.")
+                        "Во время одного из запусков изменялись настройки или применялось ручное управление. "
+                        "Для сравнения повторите его в автоматическом режиме без вмешательств.")
                 signatures.add(signature)
                 if "avg_vehicle_wait_s" not in (state.get("stats") or {}):
                     trip_wait["all"] = False

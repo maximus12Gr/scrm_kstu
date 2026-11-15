@@ -37,6 +37,7 @@
     sessionRevision++;
     revision++;
     currentUser = user;
+    window.TrafficOperations.setUser(user);
     window.TrafficAnalytics.setUser(user);
     document.body.classList.toggle('auth-required', !user);
     $('login').hidden = Boolean(user);
@@ -140,14 +141,11 @@
           queue: road?.stopped ?? 0, count: road?.vehicles ?? 0, status: road?.status || r.status,
           speed: road?.avg_speed_kmh ?? (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null)};
       }),
-      vehicles: (live?.vehicles || []).map(v => ({id: String(v.id), roadId: v.road, junction: v.junction,
+      vehicles: (live?.vehicles || []).map(v => ({id: String(v.id), roadId: v.road, junction: v.junction, emergency: v.emergency,
         progress: Math.min(1, Math.max(0, v.pos_m / network.roads.find(r => r.code === v.road).length_m))})),
       crosswalks: live?.crosswalks || [], pedestrians: live?.pedestrians || [],
-      notifications: [...events]
+      notifications: [...window.TrafficOperations.events, ...events]
     };
-    for (const road of snapshot.roads.filter(r => r.status === 'closed')) {
-      snapshot.notifications.unshift({level: 'warn', text: `Дорога ${road.from} → ${road.to} закрыта.`});
-    }
     return snapshot;
   }
 
@@ -165,6 +163,7 @@
     previousPrepared = preparedSignature;
     latest = message; selectedSpeed = message.speed;
     window.TrafficAnalytics.updateState(message);
+    window.TrafficOperations.apply(message);
     connected = true;
     window.TrafficMap.setState(mapSnapshot(message));
     $('source').textContent = socket?.readyState === WebSocket.OPEN ? 'Сервер подключён · прямой эфир' : 'Сервер подключён · HTTP';

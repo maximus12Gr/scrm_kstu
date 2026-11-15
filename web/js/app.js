@@ -14,7 +14,7 @@
     EW_GREEN: 'Восток–Запад: зелёный', EW_YELLOW: 'Восток–Запад: жёлтый', ALL_RED: 'Все красные'
   };
   const MODES = {fixed: 'Фиксированный', adaptive: 'Адаптивный', coordinated: 'Зелёная волна',
-    manual: 'Ручной', fallback: 'Локальный план'};
+    manual: 'Ручной', priority: 'Приоритетный проезд', fallback: 'Локальный план'};
   const LEVEL_TEXT = {green: 'Свободно', yellow: 'Умеренно', red: 'Затор', gray: 'Нет данных'};
   const HISTORY_LEN = 60, MAX_NOTES = 50;
 
@@ -22,6 +22,7 @@
   const thr = {low: 0.3, high: 0.6};          // пороги цвета: доля очереди от вместимости
   const roadEls = new Map(), junctionEls = new Map(), carEls = new Map(), history = new Map();
   let carLayer = null, scene = null, signatures = {}, zoom = 1;
+  let routeRoads = new Set();
 
   function el(tag, attrs = {}, text = '') {
     const node = document.createElementNS(NS, tag);
@@ -171,7 +172,7 @@
 
     for (const road of state.roads) {
       const e = roadEls.get(road.id), closed = road.status === 'closed';
-      e.halo.setAttribute('stroke', COLORS[levelOf(ratioOf(road))]);
+      e.halo.setAttribute('stroke', routeRoads.has(road.id) ? '#2769de' : COLORS[levelOf(ratioOf(road))]);
       e.asphalt.setAttribute('stroke', closed ? '#8a96a0' : '#465562');
       e.centre.setAttribute('stroke', road.status === 'slow' ? '#ffcf72' : '#d6dee2');
       e.centre.setAttribute('stroke-width', road.status === 'slow' ? 2.5 : 1);
@@ -189,6 +190,7 @@
       if (!node) { node = makeCar(car.id); carEls.set(car.id, node); carLayer.append(node); }
       node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(${scale.x} ${scale.y})`);
       node.dataset.vehicleId = car.id;
+      node.classList.toggle('emergency-car', Boolean(car.emergency));
       node.dataset.road = car.roadId;
       node.dataset.location = car.junction ? 'junction' : 'road';
       seen.add(car.id);
@@ -279,7 +281,8 @@
     const fact = (k, v) => { facts.append(h('dt', '', k), h('dd', '', v)); };
     fact('Режим', node.mode ? (MODES[node.mode] || node.mode) : 'нет данных');
     fact('Текущая фаза', node.phase ? (PHASES[node.phase] || node.phase) : 'нет данных');
-    if (Number.isFinite(node.remaining_s)) fact('До смены фазы', `${Math.ceil(node.remaining_s)} с`);
+    if (node.mode === 'manual' && node.remaining_s === 0) fact('Удержание', 'До следующей команды администратора');
+    else if (Number.isFinite(node.remaining_s)) fact('До смены фазы', `${Math.ceil(node.remaining_s)} с`);
     const crossings = (state.crosswalks || []).filter(c => c.intersection === node.id);
     if (crossings.length) {
       fact('Пешеходы', `Ожидают: ${crossings.reduce((sum, c) => sum + c.waiting, 0)} · переходят: ${crossings.reduce((sum, c) => sum + c.crossing, 0)}`);
@@ -371,7 +374,7 @@
   }
 
   // ---------- Действия интерфейса ----------
-  function select(id) { selected = id; signatures.card = null; if (state) update(); if (zoom > 1) applyZoom(); }
+  function select(id) { selected = id; window.dispatchEvent(new CustomEvent('traffic-junction-select', {detail: id})); signatures.card = null; if (state) update(); if (zoom > 1) applyZoom(); }
   function showPage(name) {
     document.querySelectorAll('.page').forEach(p => { p.hidden = p.id !== name; });
     document.querySelectorAll('nav button').forEach(b => {
@@ -403,6 +406,9 @@
 
   // Точка подключения сервера: вызывайте setState не реже раза в секунду.
   window.TrafficMap = {
+    highlightRoute(ids) { routeRoads = new Set(ids); if (state) update(); },
+    focusIntersection(id) { showPage('map'); select(id); },
+    setNotifications(notes) { if (state) { state.notifications = notes; renderNotifications(); } },
     resetHistory() { history.clear(); lastSample = -1000; signatures.card = null; },
     setState(snapshot) {
       validate(snapshot);

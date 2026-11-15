@@ -129,3 +129,11 @@ class RunState(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     run: Mapped[SimulationRun] = relationship(back_populates="states")
+
+
+class TrafficEvent(Base):
+    __tablename__ = "traffic_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("simulation_runs.id", ondelete="CASCADE"), index=True)
+    data: Mapped[dict] = mapped_column(JsonType)

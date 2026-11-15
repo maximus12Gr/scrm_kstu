@@ -1,0 +1,1178 @@
+{
+  "step_s": 0.1,
+  "sample_s": 10,
+  "network_sha256": "3632664a285657d36b3fb42dd2ae128f72e6d798b496e11bf0d1749993384509",
+  "engine_sha256": "24d28831ef2eda1341961155d97bc07316df36bb8b44e45b33cc8de17d0704c3",
+  "runs": [
+    {
+      "scenario": "S1",
+      "mode": "fixed",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 3666,
+      "completed_trips": 3360,
+      "queue_vehicles": 140.305556,
+      "avg_wait_s": 132.31,
+      "avg_speed_kmh": 13.41,
+      "throughput_veh_h": 3360.0,
+      "avg_travel_time_s": 274.3,
+      "avg_stops_per_vehicle": 11.36,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 998.2,
+          "baseline_sum": 878
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1209.0,
+          "baseline_sum": 838
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "fixed",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 3582,
+      "completed_trips": 3287,
+      "queue_vehicles": 122.7625,
+      "avg_wait_s": 118.67,
+      "avg_speed_kmh": 14.658611,
+      "throughput_veh_h": 3287.0,
+      "avg_travel_time_s": 253.7,
+      "avg_stops_per_vehicle": 10.53,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 839.3,
+          "baseline_sum": 871
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 959.1999999999999,
+          "baseline_sum": 847
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "fixed",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 3547,
+      "completed_trips": 3293,
+      "queue_vehicles": 119.795833,
+      "avg_wait_s": 116.33,
+      "avg_speed_kmh": 14.684583,
+      "throughput_veh_h": 3293.0,
+      "avg_travel_time_s": 250.8,
+      "avg_stops_per_vehicle": 10.24,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 987.8,
+          "baseline_sum": 846
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 995.1,
+          "baseline_sum": 848
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "fixed",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 3600,
+      "completed_trips": 3296,
+      "queue_vehicles": 148.741667,
+      "avg_wait_s": 143.58,
+      "avg_speed_kmh": 12.886667,
+      "throughput_veh_h": 3296.0,
+      "avg_travel_time_s": 293.5,
+      "avg_stops_per_vehicle": 12.18,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1058.8,
+          "baseline_sum": 1007
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1151.0,
+          "baseline_sum": 1019
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "fixed",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 3631,
+      "completed_trips": 3295,
+      "queue_vehicles": 147.45,
+      "avg_wait_s": 140.31,
+      "avg_speed_kmh": 13.050417,
+      "throughput_veh_h": 3295.0,
+      "avg_travel_time_s": 288.3,
+      "avg_stops_per_vehicle": 11.99,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 984.0,
+          "baseline_sum": 1025
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1306.0,
+          "baseline_sum": 1090
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "adaptive",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 3666,
+      "completed_trips": 3554,
+      "queue_vehicles": 18.336111,
+      "avg_wait_s": 17.96,
+      "avg_speed_kmh": 31.905694,
+      "throughput_veh_h": 3554.0,
+      "avg_travel_time_s": 118.4,
+      "avg_stops_per_vehicle": 2.95,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 176.7,
+          "baseline_sum": 203
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 218.1,
+          "baseline_sum": 170
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "adaptive",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 3582,
+      "completed_trips": 3462,
+      "queue_vehicles": 17.311111,
+      "avg_wait_s": 17.46,
+      "avg_speed_kmh": 32.171667,
+      "throughput_veh_h": 3462.0,
+      "avg_travel_time_s": 115.9,
+      "avg_stops_per_vehicle": 2.83,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 155.1,
+          "baseline_sum": 167
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 202.2,
+          "baseline_sum": 168
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "adaptive",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 3547,
+      "completed_trips": 3425,
+      "queue_vehicles": 17.7875,
+      "avg_wait_s": 18.23,
+      "avg_speed_kmh": 31.931944,
+      "throughput_veh_h": 3425.0,
+      "avg_travel_time_s": 118.6,
+      "avg_stops_per_vehicle": 2.96,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 176.1,
+          "baseline_sum": 178
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 198.2,
+          "baseline_sum": 175
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "adaptive",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 3600,
+      "completed_trips": 3490,
+      "queue_vehicles": 17.545833,
+      "avg_wait_s": 17.59,
+      "avg_speed_kmh": 32.199306,
+      "throughput_veh_h": 3490.0,
+      "avg_travel_time_s": 116.9,
+      "avg_stops_per_vehicle": 2.83,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 161.5,
+          "baseline_sum": 145
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 186.6,
+          "baseline_sum": 139
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "adaptive",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 3631,
+      "completed_trips": 3501,
+      "queue_vehicles": 17.681944,
+      "avg_wait_s": 17.4,
+      "avg_speed_kmh": 32.275556,
+      "throughput_veh_h": 3501.0,
+      "avg_travel_time_s": 116.0,
+      "avg_stops_per_vehicle": 2.81,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 182.5,
+          "baseline_sum": 200
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 213.4,
+          "baseline_sum": 188
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "coordinated",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 3666,
+      "completed_trips": 3320,
+      "queue_vehicles": 147.691667,
+      "avg_wait_s": 140.24,
+      "avg_speed_kmh": 13.042222,
+      "throughput_veh_h": 3320.0,
+      "avg_travel_time_s": 290.1,
+      "avg_stops_per_vehicle": 12.08,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 933.7,
+          "baseline_sum": 830
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1211.6,
+          "baseline_sum": 932
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "coordinated",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 3582,
+      "completed_trips": 3317,
+      "queue_vehicles": 113.968056,
+      "avg_wait_s": 110.86,
+      "avg_speed_kmh": 15.095833,
+      "throughput_veh_h": 3317.0,
+      "avg_travel_time_s": 244.4,
+      "avg_stops_per_vehicle": 10.44,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 879.5,
+          "baseline_sum": 824
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1015.7,
+          "baseline_sum": 749
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "coordinated",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 3547,
+      "completed_trips": 3285,
+      "queue_vehicles": 123.822222,
+      "avg_wait_s": 120.88,
+      "avg_speed_kmh": 14.411944,
+      "throughput_veh_h": 3285.0,
+      "avg_travel_time_s": 262.2,
+      "avg_stops_per_vehicle": 11.13,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 826.0,
+          "baseline_sum": 835
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 936.0,
+          "baseline_sum": 753
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "coordinated",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 3600,
+      "completed_trips": 3311,
+      "queue_vehicles": 139.045833,
+      "avg_wait_s": 133.71,
+      "avg_speed_kmh": 13.473611,
+      "throughput_veh_h": 3311.0,
+      "avg_travel_time_s": 280.1,
+      "avg_stops_per_vehicle": 11.67,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1051.6,
+          "baseline_sum": 913
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1222.0,
+          "baseline_sum": 851
+        }
+      }
+    },
+    {
+      "scenario": "S1",
+      "mode": "coordinated",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 3631,
+      "completed_trips": 3321,
+      "queue_vehicles": 136.838889,
+      "avg_wait_s": 130.89,
+      "avg_speed_kmh": 13.595139,
+      "throughput_veh_h": 3321.0,
+      "avg_travel_time_s": 276.3,
+      "avg_stops_per_vehicle": 11.7,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 906.2,
+          "baseline_sum": 786
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1257.9,
+          "baseline_sum": 873
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "fixed",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 4367,
+      "completed_trips": 3187,
+      "queue_vehicles": 144.105556,
+      "avg_wait_s": 141.19,
+      "avg_speed_kmh": 12.428194,
+      "throughput_veh_h": 3187.0,
+      "avg_travel_time_s": 462.0,
+      "avg_stops_per_vehicle": 11.03,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 992.8,
+          "baseline_sum": 1138
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1375.2,
+          "baseline_sum": 1152
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "fixed",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 4303,
+      "completed_trips": 3074,
+      "queue_vehicles": 132.655556,
+      "avg_wait_s": 138.64,
+      "avg_speed_kmh": 12.94625,
+      "throughput_veh_h": 3074.0,
+      "avg_travel_time_s": 460.1,
+      "avg_stops_per_vehicle": 10.47,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 759.5,
+          "baseline_sum": 919
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 974.5,
+          "baseline_sum": 885
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "fixed",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 4309,
+      "completed_trips": 3095,
+      "queue_vehicles": 133.834722,
+      "avg_wait_s": 137.27,
+      "avg_speed_kmh": 12.934028,
+      "throughput_veh_h": 3095.0,
+      "avg_travel_time_s": 457.6,
+      "avg_stops_per_vehicle": 10.64,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 867.1,
+          "baseline_sum": 980
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1085.9,
+          "baseline_sum": 904
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "fixed",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 4290,
+      "completed_trips": 3104,
+      "queue_vehicles": 141.308333,
+      "avg_wait_s": 144.72,
+      "avg_speed_kmh": 12.501111,
+      "throughput_veh_h": 3104.0,
+      "avg_travel_time_s": 491.8,
+      "avg_stops_per_vehicle": 11.14,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 896.3,
+          "baseline_sum": 943
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1241.5,
+          "baseline_sum": 989
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "fixed",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 4279,
+      "completed_trips": 3095,
+      "queue_vehicles": 137.869444,
+      "avg_wait_s": 140.71,
+      "avg_speed_kmh": 12.704444,
+      "throughput_veh_h": 3095.0,
+      "avg_travel_time_s": 492.7,
+      "avg_stops_per_vehicle": 10.93,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 889.6,
+          "baseline_sum": 968
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1142.7,
+          "baseline_sum": 987
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "adaptive",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 4367,
+      "completed_trips": 4103,
+      "queue_vehicles": 41.25,
+      "avg_wait_s": 34.4,
+      "avg_speed_kmh": 24.970417,
+      "throughput_veh_h": 4103.0,
+      "avg_travel_time_s": 164.8,
+      "avg_stops_per_vehicle": 4.1,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 333.6,
+          "baseline_sum": 353
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 344.4,
+          "baseline_sum": 412
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "adaptive",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 4303,
+      "completed_trips": 3996,
+      "queue_vehicles": 46.352778,
+      "avg_wait_s": 40.21,
+      "avg_speed_kmh": 23.33,
+      "throughput_veh_h": 3996.0,
+      "avg_travel_time_s": 186.5,
+      "avg_stops_per_vehicle": 4.19,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 374.0,
+          "baseline_sum": 416
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 392.3,
+          "baseline_sum": 452
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "adaptive",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 4309,
+      "completed_trips": 4035,
+      "queue_vehicles": 43.731944,
+      "avg_wait_s": 37.64,
+      "avg_speed_kmh": 24.021806,
+      "throughput_veh_h": 4035.0,
+      "avg_travel_time_s": 184.0,
+      "avg_stops_per_vehicle": 4.1,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 371.5,
+          "baseline_sum": 344
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 380.3,
+          "baseline_sum": 421
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "adaptive",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 4290,
+      "completed_trips": 4073,
+      "queue_vehicles": 46.288889,
+      "avg_wait_s": 39.32,
+      "avg_speed_kmh": 23.652361,
+      "throughput_veh_h": 4073.0,
+      "avg_travel_time_s": 165.6,
+      "avg_stops_per_vehicle": 4.15,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 377.2,
+          "baseline_sum": 425
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 410.0,
+          "baseline_sum": 490
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "adaptive",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 4279,
+      "completed_trips": 4032,
+      "queue_vehicles": 45.159722,
+      "avg_wait_s": 38.85,
+      "avg_speed_kmh": 23.823333,
+      "throughput_veh_h": 4032.0,
+      "avg_travel_time_s": 176.8,
+      "avg_stops_per_vehicle": 4.3,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 342.0,
+          "baseline_sum": 425
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 375.6,
+          "baseline_sum": 413
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "coordinated",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 4367,
+      "completed_trips": 3166,
+      "queue_vehicles": 154.109722,
+      "avg_wait_s": 150.54,
+      "avg_speed_kmh": 11.981806,
+      "throughput_veh_h": 3166.0,
+      "avg_travel_time_s": 458.5,
+      "avg_stops_per_vehicle": 11.63,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1154.3,
+          "baseline_sum": 1146
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1179.6000000000001,
+          "baseline_sum": 1051
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "coordinated",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 4303,
+      "completed_trips": 3083,
+      "queue_vehicles": 126.440278,
+      "avg_wait_s": 132.23,
+      "avg_speed_kmh": 13.365972,
+      "throughput_veh_h": 3083.0,
+      "avg_travel_time_s": 456.5,
+      "avg_stops_per_vehicle": 10.23,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 916.8,
+          "baseline_sum": 961
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 877.6,
+          "baseline_sum": 815
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "coordinated",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 4309,
+      "completed_trips": 3119,
+      "queue_vehicles": 128.008333,
+      "avg_wait_s": 131.88,
+      "avg_speed_kmh": 13.080556,
+      "throughput_veh_h": 3119.0,
+      "avg_travel_time_s": 462.4,
+      "avg_stops_per_vehicle": 10.45,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 910.4,
+          "baseline_sum": 952
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1052.6,
+          "baseline_sum": 850
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "coordinated",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 4290,
+      "completed_trips": 3079,
+      "queue_vehicles": 133.319444,
+      "avg_wait_s": 137.3,
+      "avg_speed_kmh": 12.798056,
+      "throughput_veh_h": 3079.0,
+      "avg_travel_time_s": 478.1,
+      "avg_stops_per_vehicle": 10.8,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1053.7,
+          "baseline_sum": 1035
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1129.2,
+          "baseline_sum": 953
+        }
+      }
+    },
+    {
+      "scenario": "S2",
+      "mode": "coordinated",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 4279,
+      "completed_trips": 3115,
+      "queue_vehicles": 130.616667,
+      "avg_wait_s": 135.1,
+      "avg_speed_kmh": 12.808611,
+      "throughput_veh_h": 3115.0,
+      "avg_travel_time_s": 463.3,
+      "avg_stops_per_vehicle": 10.43,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1001.5,
+          "baseline_sum": 1036
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1108.1,
+          "baseline_sum": 934
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "fixed",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 3666,
+      "completed_trips": 3313,
+      "queue_vehicles": 154.944444,
+      "avg_wait_s": 147.55,
+      "avg_speed_kmh": 12.580139,
+      "throughput_veh_h": 3313.0,
+      "avg_travel_time_s": 296.5,
+      "avg_stops_per_vehicle": 12.22,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 883.4,
+          "baseline_sum": 950
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1217.1,
+          "baseline_sum": 942
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "fixed",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 3582,
+      "completed_trips": 3144,
+      "queue_vehicles": 161.291667,
+      "avg_wait_s": 156.52,
+      "avg_speed_kmh": 12.384861,
+      "throughput_veh_h": 3144.0,
+      "avg_travel_time_s": 298.5,
+      "avg_stops_per_vehicle": 11.54,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1080.2,
+          "baseline_sum": 1244
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1280.5,
+          "baseline_sum": 1217
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "fixed",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 3547,
+      "completed_trips": 3223,
+      "queue_vehicles": 153.894444,
+      "avg_wait_s": 149.7,
+      "avg_speed_kmh": 12.719722,
+      "throughput_veh_h": 3223.0,
+      "avg_travel_time_s": 300.7,
+      "avg_stops_per_vehicle": 12.18,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1142.2,
+          "baseline_sum": 1031
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1285.5,
+          "baseline_sum": 1153
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "fixed",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 3600,
+      "completed_trips": 3292,
+      "queue_vehicles": 152.883333,
+      "avg_wait_s": 147.5,
+      "avg_speed_kmh": 12.618194,
+      "throughput_veh_h": 3292.0,
+      "avg_travel_time_s": 299.2,
+      "avg_stops_per_vehicle": 12.34,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1152.5,
+          "baseline_sum": 987
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1328.1,
+          "baseline_sum": 966
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "fixed",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 3631,
+      "completed_trips": 3275,
+      "queue_vehicles": 165.127778,
+      "avg_wait_s": 157.7,
+      "avg_speed_kmh": 12.146111,
+      "throughput_veh_h": 3275.0,
+      "avg_travel_time_s": 315.3,
+      "avg_stops_per_vehicle": 13.17,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1088.5,
+          "baseline_sum": 1137
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1515.3,
+          "baseline_sum": 1234
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "adaptive",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 3666,
+      "completed_trips": 3556,
+      "queue_vehicles": 18.613889,
+      "avg_wait_s": 18.2,
+      "avg_speed_kmh": 31.762639,
+      "throughput_veh_h": 3556.0,
+      "avg_travel_time_s": 118.6,
+      "avg_stops_per_vehicle": 2.98,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 197.5,
+          "baseline_sum": 193
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 188.2,
+          "baseline_sum": 156
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "adaptive",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 3582,
+      "completed_trips": 3462,
+      "queue_vehicles": 17.522222,
+      "avg_wait_s": 17.79,
+      "avg_speed_kmh": 31.987778,
+      "throughput_veh_h": 3462.0,
+      "avg_travel_time_s": 117.0,
+      "avg_stops_per_vehicle": 2.92,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 156.2,
+          "baseline_sum": 175
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 180.7,
+          "baseline_sum": 152
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "adaptive",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 3547,
+      "completed_trips": 3423,
+      "queue_vehicles": 17.338889,
+      "avg_wait_s": 18.11,
+      "avg_speed_kmh": 32.009444,
+      "throughput_veh_h": 3423.0,
+      "avg_travel_time_s": 118.2,
+      "avg_stops_per_vehicle": 2.92,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 185.4,
+          "baseline_sum": 167
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 202.4,
+          "baseline_sum": 170
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "adaptive",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 3600,
+      "completed_trips": 3485,
+      "queue_vehicles": 17.833333,
+      "avg_wait_s": 18.03,
+      "avg_speed_kmh": 31.942083,
+      "throughput_veh_h": 3485.0,
+      "avg_travel_time_s": 117.6,
+      "avg_stops_per_vehicle": 2.89,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 160.1,
+          "baseline_sum": 134
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 178.4,
+          "baseline_sum": 152
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "adaptive",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 3631,
+      "completed_trips": 3502,
+      "queue_vehicles": 18.090278,
+      "avg_wait_s": 17.87,
+      "avg_speed_kmh": 31.8875,
+      "throughput_veh_h": 3502.0,
+      "avg_travel_time_s": 117.3,
+      "avg_stops_per_vehicle": 2.96,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 188.3,
+          "baseline_sum": 186
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 200.6,
+          "baseline_sum": 172
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "coordinated",
+      "seed": 42,
+      "duration_s": 3600.0,
+      "arrived": 3666,
+      "completed_trips": 3300,
+      "queue_vehicles": 157.870833,
+      "avg_wait_s": 149.42,
+      "avg_speed_kmh": 12.558472,
+      "throughput_veh_h": 3300.0,
+      "avg_travel_time_s": 301.3,
+      "avg_stops_per_vehicle": 12.42,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 975.3,
+          "baseline_sum": 1159
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1279.7,
+          "baseline_sum": 1159
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "coordinated",
+      "seed": 43,
+      "duration_s": 3600.0,
+      "arrived": 3582,
+      "completed_trips": 3262,
+      "queue_vehicles": 135.983333,
+      "avg_wait_s": 132.29,
+      "avg_speed_kmh": 13.488333,
+      "throughput_veh_h": 3262.0,
+      "avg_travel_time_s": 277.8,
+      "avg_stops_per_vehicle": 11.74,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 907.7,
+          "baseline_sum": 907
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1115.5,
+          "baseline_sum": 937
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "coordinated",
+      "seed": 44,
+      "duration_s": 3600.0,
+      "arrived": 3547,
+      "completed_trips": 3238,
+      "queue_vehicles": 154.126389,
+      "avg_wait_s": 151.35,
+      "avg_speed_kmh": 12.556389,
+      "throughput_veh_h": 3238.0,
+      "avg_travel_time_s": 309.1,
+      "avg_stops_per_vehicle": 12.72,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 920.5,
+          "baseline_sum": 1030
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1179.1,
+          "baseline_sum": 1098
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "coordinated",
+      "seed": 45,
+      "duration_s": 3600.0,
+      "arrived": 3600,
+      "completed_trips": 3236,
+      "queue_vehicles": 150.744444,
+      "avg_wait_s": 145.84,
+      "avg_speed_kmh": 12.707222,
+      "throughput_veh_h": 3236.0,
+      "avg_travel_time_s": 289.8,
+      "avg_stops_per_vehicle": 11.94,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 1045.5,
+          "baseline_sum": 1040
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1304.8,
+          "baseline_sum": 1023
+        }
+      }
+    },
+    {
+      "scenario": "S3",
+      "mode": "coordinated",
+      "seed": 46,
+      "duration_s": 3600.0,
+      "arrived": 3631,
+      "completed_trips": 3282,
+      "queue_vehicles": 138.530556,
+      "avg_wait_s": 132.67,
+      "avg_speed_kmh": 13.437083,
+      "throughput_veh_h": 3282.0,
+      "avg_travel_time_s": 276.2,
+      "avg_stops_per_vehicle": 11.56,
+      "forecast": {
+        "300": {
+          "count": 99,
+          "error_sum": 919.3000000000001,
+          "baseline_sum": 822
+        },
+        "600": {
+          "count": 90,
+          "error_sum": 1333.0,
+          "baseline_sum": 924
+        }
+      }
+    }
+  ]
+}
