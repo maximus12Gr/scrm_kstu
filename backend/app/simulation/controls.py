@@ -3,6 +3,9 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 
+PRIORITY_APPROACH_BUFFER_S = 2.0
+
+
 @dataclass
 class Override:
     owner: str
@@ -157,19 +160,47 @@ class TrafficControls:
     def prepare_approach(self, road, next_road, vehicle):
         node = road.to
         corridor = self.corridor
-        if not corridor or corridor["status"] != "active" or road.length - vehicle.pos > 35:
+        if not corridor or corridor["status"] != "active" or node in self.overrides or node in corridor["served"]:
             return
-        control = self.overrides.get(node)
-        if control:
-            return
-        if node in corridor["served"]:
+        distance = road.length - vehicle.pos
+        limit = road.vmax * (0.5 if road.status == "slow" else 1.0)
+        # Time at the speed limit is a lower bound on arrival, even if the
+        # ambulance is accelerating or a queue makes it arrive later.
+        earliest_arrival_s = distance / limit
+        clearance_s = self.approach_clearance(node)
+        if earliest_arrival_s > clearance_s + PRIORITY_APPROACH_BUFFER_S:
             return
         corridor.update(intersection=node, stage="approach")
         corridor["served"].append(node)
         self.change(node, "NS" if road.heading in ("N", "S") else "EW",
                     "priority", road.heading, next_road)
         self.emit("corridor_approach", f"{node}: подготовка приоритетного проезда.", node=node,
-                  corridor_id=corridor["id"])
+                  corridor_id=corridor["id"], earliest_arrival_s=round(earliest_arrival_s, 2),
+                  clearance_s=round(clearance_s, 2))
+
+    def approach_clearance(self, node):
+        engine = self.engine
+        signal = engine._phase_signal(node)
+        transition = engine.all_red
+        if signal["phase"] != "ALL_RED":
+            transition += engine.yellow
+        for transit in engine.junction_transits(node):
+            transition = max(transition, transit.started_at + transit.duration - engine.time)
+
+        pedestrians = engine.pedestrians
+        if not pedestrians.enabled:
+            return transition
+        for side in ("N", "E", "S", "W"):
+            for person in pedestrians.crossing[f"{node}-{side}"]:
+                transition = max(transition, person.started_at + pedestrians.crossing_time - engine.time)
+        # Reserve a full crossing while the current green can still admit new
+        # walkers. Otherwise a last-second arrival could delay the ambulance.
+        can_start_crossing = "green" in signal["lights"].values() and (
+            signal["remaining_s"] >= pedestrians.crossing_time + pedestrians.buffer
+        )
+        if can_start_crossing:
+            transition = max(transition, pedestrians.crossing_time)
+        return transition
 
     def tick_corridor(self):
         corridor = self.corridor
