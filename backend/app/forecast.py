@@ -1,7 +1,7 @@
 """Простая экстраполяция очередей по истории одного запуска."""
 
 
-def predict_queues(snapshots, horizon_s):
+def predict_queues(snapshots, horizon_s, capacities=None):
     if horizon_s not in (300, 600):
         raise ValueError("Выберите прогноз на 5 или 10 минут.")
     # Observations must span two minutes: short bursts are not evidence of a trend.
@@ -29,6 +29,10 @@ def predict_queues(snapshots, horizon_s):
             continue
         slope = sum((t - mean_t) * (q - mean_q) for t, q in points) / denominator
         predicted = max(0.0, mean_q + slope * (last + horizon_s - mean_t))
+        capacity = (capacities or {}).get(node)
+        if capacity:
+            predicted = min(predicted, capacity)
         predictions.append({'intersection': node, 'current_queue': points[-1][1],
-                            'predicted_queue': round(predicted, 1), 'samples': len(points)})
+                            'predicted_queue': round(predicted, 1), 'samples': len(points),
+                            'capacity': capacity, 'risk': bool(capacity and predicted / capacity > 0.6)})
     return predictions

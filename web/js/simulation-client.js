@@ -10,26 +10,6 @@
   let selectedSpeed = 1, previousRun, previousStatus, previousPrepared, revision = 0;
   let socket = null, lastStreamAt = 0, retryTimer = null;
   const events = [];
-  let activeWarnings = new Set();
-
-  function updateWarnings(message) {
-    if (!message.state || !network) { activeWarnings = new Set(); return; }
-    const next = new Set();
-    for (const road of network.roads) {
-      const data = message.state.roads?.[road.code];
-      if (!data) continue;
-      const warnings = [];
-      if (data.status === 'closed') warnings.push(['closed', `Дорога ${road.from_node} → ${road.to_node} закрыта.`]);
-      if (data.stopped >= 25) warnings.push(['queue', `Длинная очередь на дороге ${road.from_node} → ${road.to_node}: ${data.stopped} авто.`]);
-      if (road.capacity_veh > 0 && data.stopped / road.capacity_veh > 0.6) warnings.push(['congestion', `Затор на дороге ${road.from_node} → ${road.to_node}.`]);
-      for (const [kind, text] of warnings) {
-        const key = `${road.code}:${kind}`; next.add(key);
-        if (!activeWarnings.has(key)) events.unshift({level: 'warn', text, time: clock(message.run?.model_time_s),
-          intersectionId: road.to_node});
-      }
-    }
-    events.splice(30); activeWarnings = next;
-  }
 
   function clock(seconds = 0) {
     const s = Math.floor(seconds);
@@ -57,6 +37,7 @@
     sessionRevision++;
     revision++;
     currentUser = user;
+    window.TrafficOperations.setUser(user);
     window.TrafficAnalytics.setUser(user);
     document.body.classList.toggle('auth-required', !user);
     $('login').hidden = Boolean(user);
@@ -160,10 +141,10 @@
           queue: road?.stopped ?? 0, count: road?.vehicles ?? 0, status: road?.status || r.status,
           speed: road?.avg_speed_kmh ?? (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null)};
       }),
-      vehicles: (live?.vehicles || []).map(v => ({id: String(v.id), roadId: v.road, junction: v.junction,
+      vehicles: (live?.vehicles || []).map(v => ({id: String(v.id), roadId: v.road, junction: v.junction, emergency: v.emergency,
         progress: Math.min(1, Math.max(0, v.pos_m / network.roads.find(r => r.code === v.road).length_m))})),
       crosswalks: live?.crosswalks || [], pedestrians: live?.pedestrians || [],
-      notifications: [...events]
+      notifications: [...window.TrafficOperations.events, ...events]
     };
     return snapshot;
   }
@@ -178,12 +159,11 @@
         time: clock(message.run?.model_time_s)});
       events.splice(30);
     }
-    if (changedRun) activeWarnings = new Set();
-    updateWarnings(message);
     previousRun = message.run?.id; previousStatus = message.status;
     previousPrepared = preparedSignature;
     latest = message; selectedSpeed = message.speed;
     window.TrafficAnalytics.updateState(message);
+    window.TrafficOperations.apply(message);
     connected = true;
     window.TrafficMap.setState(mapSnapshot(message));
     $('source').textContent = socket?.readyState === WebSocket.OPEN ? 'Сервер подключён · прямой эфир' : 'Сервер подключён · HTTP';

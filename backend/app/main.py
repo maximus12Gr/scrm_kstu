@@ -58,4 +58,7 @@ def health():
 # Веб-интерфейс (карта Досалы): http://localhost:8000/
 # Подключается последним, чтобы не перекрывать /api, /ws и /docs.
 if settings.web_dir.is_dir():
+    reports = settings.web_dir.parent / "docs" / "experiments"
+    if reports.is_dir():
+        app.mount("/reports", StaticFiles(directory=reports), name="reports")
     app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")

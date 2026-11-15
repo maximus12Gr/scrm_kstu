@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.db import SessionLocal
-from app.models import RunState, RunStatus, SimulationRun, utcnow
+from app.models import RunState, RunStatus, SimulationRun, TrafficEvent, utcnow
 from app.simulation import create_engine
 from app.simulation.engine import SimulationEngine
 from app.simulation.traffic_engine import TrafficEngine
@@ -92,7 +92,7 @@ class SimulationManager:
             return value
 
         parameters = normalise({"network": network, "scenario": scenario, "seed": seed,
-                                "sim_dt": settings.sim_dt, "model": "traffic-60-v1"})
+                                "sim_dt": settings.sim_dt, "model": "traffic-100-v1"})
         signature = hashlib.sha256(json.dumps(parameters, sort_keys=True, ensure_ascii=False,
                                              separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
         return {"version": 1, "signature": signature, "changed": False,
@@ -181,6 +181,8 @@ class SimulationManager:
             self._next_snapshot_t = 0.0
             self._last_snapshot_experiment = None
             await self._save_snapshot()
+            engine.controls.observe()
+            await self._save_control_events()
             self._task = asyncio.create_task(self._loop(), name=f"simulation-run-{run_id}")
             log.info("Запуск %s: сценарий %s, seed %s, ускорение x%s", run_id, scenario, seed, speed)
         await self._broadcast()
@@ -232,7 +234,13 @@ class SimulationManager:
         async with self._lock:
             await self._stop_task()
             if self.run and self.status in ("running", "paused"):
-                await self._save_snapshot(force=True)
+                had_corridor = False
+                if isinstance(self.engine, TrafficEngine):
+                    corridor = self.engine.controls.corridor
+                    had_corridor = bool(corridor and corridor["status"] == "active")
+                    self.engine.controls.end_corridor("cancelled", "Проезд прерван при остановке моделирования.")
+                await self._save_control_events()
+                await self._save_snapshot(force=True, record_repeat=had_corridor)
                 await asyncio.to_thread(self._db_finish_run, RunStatus.stopped)
             self.engine = None
             self.run = None
@@ -241,6 +249,40 @@ class SimulationManager:
             self.status = "idle"
         await self._broadcast()
         return self.status_dict()
+
+    async def traffic_command(self, run_id: int, operation, *args):
+        async with self._lock:
+            if (self.status not in ("running", "paused") or not self.run or self.run.id != run_id
+                    or not isinstance(self.engine, TrafficEngine)):
+                raise SimulationError("Запуск изменился. Обновите карту и выберите действующий запуск.", 409)
+            controls = self.engine.controls
+            try:
+                count = len(controls.events)
+                result = getattr(controls, operation)(*args)
+            except ValueError as error:
+                raise SimulationError(str(error), 409) from error
+            if len(controls.events) != count:
+                self._experiment = {**self._experiment, "changed": True}
+                await self._save_snapshot(force=True, record_repeat=True)
+                await self._save_control_events()
+            payload = dict(result) if result else None
+            await self._broadcast()
+        return payload
+
+    async def _save_control_events(self):
+        if not self.run or not isinstance(self.engine, TrafficEngine):
+            return
+        pending = self.engine.controls.events
+        if pending:
+            batch = list(pending)
+            await asyncio.to_thread(self._db_add_events, self.run.id, batch)
+            del pending[:len(batch)]
+
+    @staticmethod
+    def _db_add_events(run_id, items):
+        with SessionLocal() as db:
+            db.add_all(TrafficEvent(run_id=run_id, data=item) for item in items)
+            db.commit()
 
     async def shutdown(self) -> None:
         if self.status in ("running", "paused"):
@@ -320,6 +362,12 @@ class SimulationManager:
                         if self.engine.time >= self._next_snapshot_t - 1e-9:
                             await self._save_snapshot()
 
+                    if isinstance(self.engine, TrafficEngine):
+                        self.engine.controls.observe()
+                        if self.engine.finished:
+                            self.engine.controls.end_corridor("cancelled", "Модельное время завершилось до прибытия.")
+                    await self._save_control_events()
+
                     if self.engine.finished:
                         await self._save_snapshot(force=True)
                         await asyncio.to_thread(self._db_finish_run, RunStatus.completed)
@@ -345,13 +393,13 @@ class SimulationManager:
                 await self._task
         self._task = None
 
-    async def _save_snapshot(self, force: bool = False) -> None:
+    async def _save_snapshot(self, force: bool = False, record_repeat: bool = False) -> None:
         if not (self.engine and self.run):
             return
         t = self.engine.time
         if not force and t < self._next_snapshot_t - 1e-9:
             return
-        if t != self._last_snapshot_t or self._experiment != self._last_snapshot_experiment:
+        if record_repeat or t != self._last_snapshot_t or self._experiment != self._last_snapshot_experiment:
             await asyncio.to_thread(self._db_save_state, self.run.id, t, self._state())
             self._last_snapshot_t = t
             self._last_snapshot_experiment = dict(self._experiment) if self._experiment else None
@@ -382,6 +430,15 @@ class SimulationManager:
                     run.summary["model_time_s"] = saved.model_time_s
                     if saved.state.get("green_wave"):
                         run.summary["green_wave"] = saved.state["green_wave"]
+                    corridor = saved.state.get("corridor")
+                    if corridor and corridor["status"] == "active":
+                        db.add(TrafficEvent(run_id=run.id, data={
+                            "kind": "corridor_interrupted", "level": "warn",
+                            "text": "Приоритетный проезд прерван перезапуском сервера.",
+                            "time_s": saved.model_time_s,
+                            "intersectionId": corridor.get("intersection", corridor["nodes"][0]),
+                            "details": {"corridor_id": corridor["id"], "nodes": corridor["nodes"]},
+                        }))
             db.commit()
 
     @staticmethod

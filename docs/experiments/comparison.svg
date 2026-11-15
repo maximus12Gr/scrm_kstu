@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="550" viewBox="0 0 1000 550" role="img" aria-label="Среднее ожидание и длина очередей по режимам">
+<rect width="1000" height="550" fill="white"/>
+<g font-family="Arial,sans-serif" fill="#203447">
+<text x="55" y="42" font-size="20">Ожидание, с</text>
+<path d="M55 420.0h420" stroke="#dce5e9"/>
+<text x="47" y="424.0" text-anchor="end" font-size="11">0</text>
+<path d="M55 335.0h420" stroke="#dce5e9"/>
+<text x="47" y="339.0" text-anchor="end" font-size="11">44</text>
+<path d="M55 250.0h420" stroke="#dce5e9"/>
+<text x="47" y="254.0" text-anchor="end" font-size="11">88</text>
+<path d="M55 165.0h420" stroke="#dce5e9"/>
+<text x="47" y="169.0" text-anchor="end" font-size="11">132</text>
+<path d="M55 80.0h420" stroke="#dce5e9"/>
+<text x="47" y="84.0" text-anchor="end" font-size="11">176</text>
+<text x="121" y="447" text-anchor="middle" font-size="12">Обычный день</text>
+<rect x="74" y="167.7614230115338" width="26" height="252.2385769884662" fill="#087e76"><title>Фиксированный: 130.24 ± 12.36</title></rect>
+<path d="M87 191.69773081542797V143.82511520763953m-5 0h10M82 191.69773081542797h10" stroke="#203447"/>
+<rect x="108" y="385.66580549100485" width="26" height="34.334194508995154" fill="#406cb0"><title>Адаптивный: 17.73 ± 0.36</title></rect>
+<path d="M121 386.3534642775228V384.9781467044869m-5 0h10M116 386.3534642775228h10" stroke="#203447"/>
+<rect x="142" y="173.424395977706" width="26" height="246.575604022294" fill="#a76624"><title>Согласованный: 127.32 ± 11.54</title></rect>
+<path d="M155 195.77881855115544V151.06997340425664m-5 0h10M150 195.77881855115544h10" stroke="#203447"/>
+<text x="261" y="447" text-anchor="middle" font-size="12">Час пик</text>
+<rect x="214" y="147.8790425495897" width="26" height="272.1209574504103" fill="#087e76"><title>Фиксированный: 140.51 ± 2.84</title></rect>
+<path d="M227 153.37579391241974V142.38229118675974m-5 0h10M222 153.37579391241974h10" stroke="#203447"/>
+<rect x="248" y="346.241907508993" width="26" height="73.758092491007" fill="#406cb0"><title>Адаптивный: 38.08 ± 2.26</title></rect>
+<path d="M261 350.6159957991054V341.86781921888064m-5 0h10M256 350.6159957991054h10" stroke="#203447"/>
+<rect x="282" y="153.87513157259568" width="26" height="266.1248684274043" fill="#a76624"><title>Согласованный: 137.41 ± 7.67</title></rect>
+<path d="M295 168.72482106941118V139.02544207578015m-5 0h10M290 168.72482106941118h10" stroke="#203447"/>
+<text x="401" y="447" text-anchor="middle" font-size="12">Перекрытие дороги</text>
+<rect x="354" y="126.0173329592503" width="26" height="293.9826670407497" fill="#087e76"><title>Фиксированный: 151.79 ± 4.95</title></rect>
+<path d="M367 135.6060944899291V116.42857142857144m-5 0h10M362 135.6060944899291h10" stroke="#203447"/>
+<rect x="388" y="385.1390173081051" width="26" height="34.86098269189489" fill="#406cb0"><title>Адаптивный: 18.00 ± 0.17</title></rect>
+<path d="M401 385.4659734877112V384.81206112849895m-5 0h10M396 385.4659734877112h10" stroke="#203447"/>
+<rect x="422" y="144.37745051031496" width="26" height="275.62254948968507" fill="#a76624"><title>Согласованный: 142.31 ± 9.19</title></rect>
+<path d="M435 162.18224320076348V126.57265781986644m-5 0h10M430 162.18224320076348h10" stroke="#203447"/>
+<text x="555" y="42" font-size="20">Очередь, авто</text>
+<path d="M555 420.0h420" stroke="#dce5e9"/>
+<text x="547" y="424.0" text-anchor="end" font-size="11">0</text>
+<path d="M555 335.0h420" stroke="#dce5e9"/>
+<text x="547" y="339.0" text-anchor="end" font-size="11">46</text>
+<path d="M555 250.0h420" stroke="#dce5e9"/>
+<text x="547" y="254.0" text-anchor="end" font-size="11">91</text>
+<path d="M555 165.0h420" stroke="#dce5e9"/>
+<text x="547" y="169.0" text-anchor="end" font-size="11">137</text>
+<path d="M555 80.0h420" stroke="#dce5e9"/>
+<text x="547" y="84.0" text-anchor="end" font-size="11">183</text>
+<text x="621" y="447" text-anchor="middle" font-size="12">Обычный день</text>
+<rect x="574" y="166.98909294686467" width="26" height="253.01090705313533" fill="#087e76"><title>Фиксированный: 135.81 ± 13.69</title></rect>
+<path d="M587 192.492257497891V141.48592839583839m-5 0h10M582 192.492257497891h10" stroke="#203447"/>
+<rect x="608" y="386.96503092364406" width="26" height="33.034969076355935" fill="#406cb0"><title>Адаптивный: 17.73 ± 0.38</title></rect>
+<path d="M621 387.6758554560457V386.2542063912424m-5 0h10M616 387.6758554560457h10" stroke="#203447"/>
+<rect x="642" y="173.57983771157174" width="26" height="246.42016228842826" fill="#a76624"><title>Согласованный: 132.27 ± 13.33</title></rect>
+<path d="M655 198.41634835294659V148.74332707019687m-5 0h10M650 198.41634835294659h10" stroke="#203447"/>
+<text x="761" y="447" text-anchor="middle" font-size="12">Час пик</text>
+<rect x="714" y="162.9956276207443" width="26" height="257.0043723792557" fill="#087e76"><title>Фиксированный: 137.95 ± 4.85</title></rect>
+<path d="M727 172.0335028928248V153.9577523486638m-5 0h10M722 172.0335028928248h10" stroke="#203447"/>
+<rect x="748" y="336.9926338712547" width="26" height="83.00736612874528" fill="#406cb0"><title>Адаптивный: 44.56 ± 2.13</title></rect>
+<path d="M761 340.9669581204824V333.018309622027m-5 0h10M756 340.9669581204824h10" stroke="#203447"/>
+<rect x="782" y="169.4337131016215" width="26" height="250.5662868983785" fill="#a76624"><title>Согласованный: 134.50 ± 11.27</title></rect>
+<path d="M795 190.4306235828891V148.4368026203539m-5 0h10M790 190.4306235828891h10" stroke="#203447"/>
+<text x="901" y="447" text-anchor="middle" font-size="12">Перекрытие дороги</text>
+<rect x="854" y="126.34444260252954" width="26" height="293.6555573974705" fill="#087e76"><title>Фиксированный: 157.63 ± 5.32</title></rect>
+<path d="M867 136.26031377648764V116.42857142857144m-5 0h10M862 136.26031377648764h10" stroke="#203447"/>
+<rect x="888" y="386.6907612218986" width="26" height="33.30923877810142" fill="#406cb0"><title>Адаптивный: 17.88 ± 0.50</title></rect>
+<path d="M901 387.62493649026624V385.756585953531m-5 0h10M896 387.62493649026624h10" stroke="#203447"/>
+<rect x="922" y="145.30421840696536" width="26" height="274.69578159303467" fill="#a76624"><title>Согласованный: 147.45 ± 9.68</title></rect>
+<path d="M935 163.34376445567742V127.26467235825332m-5 0h10M930 163.34376445567742h10" stroke="#203447"/>
+<rect x="155" y="490" width="17" height="17" fill="#087e76"/>
+<text x="179" y="504" font-size="14">Фиксированный</text>
+<rect x="395" y="490" width="17" height="17" fill="#406cb0"/>
+<text x="419" y="504" font-size="14">Адаптивный</text>
+<rect x="635" y="490" width="17" height="17" fill="#a76624"/>
+<text x="659" y="504" font-size="14">Согласованный</text>
+</g></svg>
