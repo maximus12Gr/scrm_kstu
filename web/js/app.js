@@ -22,6 +22,7 @@
   const thr = {low: 0.3, high: 0.6};          // пороги цвета: доля очереди от вместимости
   const roadEls = new Map(), junctionEls = new Map(), carEls = new Map(), history = new Map();
   let carLayer = null, scene = null, signatures = {}, zoom = 1;
+  let routeRoads = new Set();
 
   function el(tag, attrs = {}, text = '') {
     const node = document.createElementNS(NS, tag);
@@ -171,7 +172,7 @@
 
     for (const road of state.roads) {
       const e = roadEls.get(road.id), closed = road.status === 'closed';
-      e.halo.setAttribute('stroke', COLORS[levelOf(ratioOf(road))]);
+      e.halo.setAttribute('stroke', routeRoads.has(road.id) ? '#2769de' : COLORS[levelOf(ratioOf(road))]);
       e.asphalt.setAttribute('stroke', closed ? '#8a96a0' : '#465562');
       e.centre.setAttribute('stroke', road.status === 'slow' ? '#ffcf72' : '#d6dee2');
       e.centre.setAttribute('stroke-width', road.status === 'slow' ? 2.5 : 1);
@@ -371,7 +372,7 @@
   }
 
   // ---------- Действия интерфейса ----------
-  function select(id) { selected = id; signatures.card = null; if (state) update(); if (zoom > 1) applyZoom(); }
+  function select(id) { selected = id; if (id) window.dispatchEvent(new CustomEvent('traffic-junction-select', {detail: id})); signatures.card = null; if (state) update(); if (zoom > 1) applyZoom(); }
   function showPage(name) {
     document.querySelectorAll('.page').forEach(p => { p.hidden = p.id !== name; });
     document.querySelectorAll('nav button').forEach(b => {
@@ -403,6 +404,7 @@
 
   // Точка подключения сервера: вызывайте setState не реже раза в секунду.
   window.TrafficMap = {
+    highlightRoute(ids) { routeRoads = new Set(ids); if (state) update(); },
     resetHistory() { history.clear(); lastSample = -1000; signatures.card = null; },
     setState(snapshot) {
       validate(snapshot);

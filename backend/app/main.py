@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.db import SessionLocal, init_db
 from app.network_loader import load_network_file, seed_users
-from app.routers import auth, network, simulation, ws
+from app.routers import auth, forecast, network, routing, simulation, ws
 from app.simulation.manager import manager
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -43,6 +43,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(network.router)
+app.include_router(routing.router)
+app.include_router(forecast.router)
 app.include_router(simulation.router)
 app.include_router(auth.router)
 app.include_router(ws.router)

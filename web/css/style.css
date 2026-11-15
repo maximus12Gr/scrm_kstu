@@ -137,6 +137,7 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 .comparison-chart{display:block;width:100%;height:auto;max-height:300px;margin:12px 0 20px;overflow:visible}
 .comparison-chart-scroll{max-width:100%;overflow-x:auto}.comparison-chart-scroll:focus-visible{outline:3px solid #67bcb4;outline-offset:3px}
 .comparison-bar{opacity:.9}.comparison-table{margin-top:8px}
+.route-panel{margin:0 0 20px;padding:16px}.route-panel h3{margin:0 0 8px}.route-panel p{font-size:13px}.route-option{margin:6px 8px 6px 0;padding:9px;border:1px solid #c7d9df;border-radius:7px;background:#f7fafb;color:#203447}.route-option[aria-pressed=true]{border-color:#2769de;background:#e5efff}
 #comparison-message{min-height:20px;font-size:12px;color:#627783}
 @media(max-width:900px){.analytics-grid{grid-template-columns:1fr}.metric-chart-help{min-height:0}}
 @media(max-width:620px){#analytics{padding:18px 12px}.analytics-toolbar{align-items:stretch;flex-direction:column}.analytics-toolbar select{font-size:13px}.metric-chart{padding:14px 8px}.metric-chart-head{gap:6px}.metric-chart-head h3{font-size:14px}.metric-chart-value{font-size:21px}.metric-chart-reading{gap:4px}.analytics-selection h3{font-size:18px}#analytics .runs-head{align-items:flex-start;flex-direction:column}.comparison{padding:14px 8px}.comparison-chart{min-width:560px}.comparison .table-scroll{overflow:auto}}

@@ -10,6 +10,26 @@
   let selectedSpeed = 1, previousRun, previousStatus, previousPrepared, revision = 0;
   let socket = null, lastStreamAt = 0, retryTimer = null;
   const events = [];
+  let activeWarnings = new Set();
+
+  function updateWarnings(message) {
+    if (!message.state || !network) { activeWarnings = new Set(); return; }
+    const next = new Set();
+    for (const road of network.roads) {
+      const data = message.state.roads?.[road.code];
+      if (!data) continue;
+      const warnings = [];
+      if (data.status === 'closed') warnings.push(['closed', `Дорога ${road.from_node} → ${road.to_node} закрыта.`]);
+      if (data.stopped >= 25) warnings.push(['queue', `Длинная очередь на дороге ${road.from_node} → ${road.to_node}: ${data.stopped} авто.`]);
+      if (road.capacity_veh > 0 && data.stopped / road.capacity_veh > 0.6) warnings.push(['congestion', `Затор на дороге ${road.from_node} → ${road.to_node}.`]);
+      for (const [kind, text] of warnings) {
+        const key = `${road.code}:${kind}`; next.add(key);
+        if (!activeWarnings.has(key)) events.unshift({level: 'warn', text, time: clock(message.run?.model_time_s),
+          intersectionId: road.to_node});
+      }
+    }
+    events.splice(30); activeWarnings = next;
+  }
 
   function clock(seconds = 0) {
     const s = Math.floor(seconds);
@@ -145,9 +165,6 @@
       crosswalks: live?.crosswalks || [], pedestrians: live?.pedestrians || [],
       notifications: [...events]
     };
-    for (const road of snapshot.roads.filter(r => r.status === 'closed')) {
-      snapshot.notifications.unshift({level: 'warn', text: `Дорога ${road.from} → ${road.to} закрыта.`});
-    }
     return snapshot;
   }
 
@@ -161,6 +178,8 @@
         time: clock(message.run?.model_time_s)});
       events.splice(30);
     }
+    if (changedRun) activeWarnings = new Set();
+    updateWarnings(message);
     previousRun = message.run?.id; previousStatus = message.status;
     previousPrepared = preparedSignature;
     latest = message; selectedSpeed = message.speed;
