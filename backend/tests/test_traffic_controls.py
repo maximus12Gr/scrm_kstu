@@ -54,6 +54,37 @@ def test_priority_vehicle_lives_on_route_and_emits_arrival(model):
     assert not model.controls.overrides
 
 
+def test_priority_prepares_green_before_arrival_without_interrupting_pedestrians(model):
+    from app.simulation.traffic_engine import _Vehicle
+
+    # Pedestrians are crossing I2 when an eastbound ambulance approaches.
+    model.step(0.1)
+    assert model.pedestrians.crossing["I2-E"]
+    corridor = model.controls.start_corridor(["I1", "I2", "I5"], "dispatcher")
+    approach = model.roads["I1-I2"]
+    distance = approach.vmax * (model.pedestrians.crossing_time + 1.8)
+    ambulance = _Vehicle(model._next_id, approach.id, pos=approach.length - distance, v=approach.vmax,
+                         emergency_route=tuple(corridor["roads"]), emergency=True)
+    corridor["vehicle_id"] = ambulance.id
+    model.on_road[approach.id].append(ambulance)
+
+    model.step(0.1)
+    assert model.signal("I2")["ns"] == "yellow"
+    assert ambulance.v == pytest.approx(approach.vmax)
+    model.step(model.yellow + model.all_red)
+    assert model.signal("I2")["phase"] == "ALL_RED"
+    assert model.pedestrians.crossing["I2-E"]
+
+    while "I2:E" not in model.transits and model.time < 30:
+        model.step(0.1)
+    assert model.transits["I2:E"].vehicle is ambulance
+    assert model.transits["I2:E"].to_road == "I2-I5"
+    assert not model.pedestrians.crossing["I2-E"]
+    assert ambulance.wait_s == 0
+    green = next(event for event in model.controls.events if event["kind"] == "corridor_green")
+    assert green["time_s"] < model.transits["I2:E"].started_at
+
+
 def test_corridor_abort_if_road_closes_and_limits_busy_phase(model):
     from app.simulation.controls import Override
     from app.simulation.traffic_engine import _Vehicle
