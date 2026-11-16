@@ -148,11 +148,12 @@ def test_person_waits_for_a_turning_car_already_in_the_intersection(network):
     engine = isolated_engine(network)
     add_car(engine)
     engine.step(0.1)
+    [transit] = engine.junction_transits("I1")
     person = engine.pedestrians._arrive("I1-E", engine.time)
     engine.step(0.5)
     assert engine.pedestrians.waiting["I1-E"] == [person]
     assert not engine.pedestrians.crossing["I1-E"]
-    engine.step(1.5)
+    engine.step(transit.duration - 0.5)
     assert not engine.junction_transits("I1")
     engine.step(0.1)
     assert engine.pedestrians.crossing["I1-E"] == [person]

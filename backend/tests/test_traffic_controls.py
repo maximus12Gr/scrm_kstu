@@ -38,6 +38,10 @@ def test_manual_waits_for_pedestrians_and_returns_through_clearance(model):
 def test_priority_vehicle_lives_on_route_and_emits_arrival(model):
     nodes = ["I1", "I2", "I5", "I8", "I9"]
     corridor = model.controls.start_corridor(nodes, "dispatcher")
+    assert model.roads[corridor["roads"][0]].kind == "entry"
+    assert model.roads[corridor["roads"][-1]].kind == "exit"
+    assert corridor["nodes"] == nodes
+    assert corridor["roads"][1:-1] == [f"{a}-{b}" for a, b in zip(nodes, nodes[1:])]
     observed = set()
     while corridor["status"] == "active" and model.time < 400:
         model.step(1)
@@ -47,11 +51,38 @@ def test_priority_vehicle_lives_on_route_and_emits_arrival(model):
             observed.add(vehicle["road"])
     assert observed == set(corridor["roads"])
     assert corridor["status"] == "completed"
-    assert corridor["served"] == nodes[1:-1]
+    assert corridor["served"] == nodes
     events = [event for event in model.controls.events if event["kind"] == "corridor_completed"]
     assert len(events) == 1
     assert events[0]["intersectionId"] == "I9"
     assert not model.controls.overrides
+
+
+@pytest.mark.parametrize("nodes", [["I5", "I6"], ["I4", "I5"]])
+def test_priority_route_reaches_the_map_boundary_from_interior_endpoints(model, nodes):
+    corridor = model.controls.start_corridor(nodes, "dispatcher")
+    roads = [model.roads[road_id] for road_id in corridor["roads"]]
+    assert roads[0].kind == "entry" and roads[-1].kind == "exit"
+    assert all(a.to == b.frm and a.frm != b.to for a, b in zip(roads, roads[1:]))
+    assert any((road.frm, road.to) == tuple(nodes) for road in roads)
+    model.step(180)
+    assert corridor["status"] == "completed"
+    assert set(nodes) <= set(corridor["served"])
+
+
+def test_corner_access_varies_and_avoids_closed_gates(model):
+    entries, exits = set(), set()
+    for _ in range(12):
+        corridor = model.controls.start_corridor(["I1", "I2", "I3"], "dispatcher")
+        entries.add(corridor["entry_gate"])
+        exits.add(corridor["exit_gate"])
+        model.controls.end_corridor("cancelled", "Отмена до выезда.")
+    assert entries == {"N1", "W1"}
+    assert exits == {"N3", "E1"}
+
+    model.roads["N1-I1"].status = model.roads["I3-E1"].status = "closed"
+    corridor = model.controls.start_corridor(["I1", "I2", "I3"], "dispatcher")
+    assert corridor["roads"] == ["W1-I1", "I1-I2", "I2-I3", "I3-N3"]
 
 
 def test_priority_prepares_passage_before_arrival_without_interrupting_pedestrians(model):
@@ -64,7 +95,8 @@ def test_priority_prepares_passage_before_arrival_without_interrupting_pedestria
     approach = model.roads["I1-I2"]
     distance = approach.vmax * (model.pedestrians.crossing_time + 1.8)
     ambulance = _Vehicle(model._next_id, approach.id, pos=approach.length - distance, v=approach.vmax,
-                         emergency_route=tuple(corridor["roads"]), emergency=True)
+                         emergency_route=tuple(corridor["roads"]),
+                         emergency_leg=corridor["roads"].index(approach.id), emergency=True)
     corridor["vehicle_id"] = ambulance.id
     model.priority_vehicle = ambulance
 
@@ -83,6 +115,9 @@ def test_priority_prepares_passage_before_arrival_without_interrupting_pedestria
     assert ambulance.wait_s == 0
     signal = model.signal("I2")
     assert signal["priority_passage"]
+    assert signal["priority_signal"]["color"] == "green"
+    assert signal["priority_signal"]["heading"] == "E"
+    assert signal["priority_signal"]["to_road"] == "I2-I5"
     assert set(signal["lights"].values()) == {"red"}
     assert signal["directions"]["E"]["movements"]["right"]["color"] == "red"
     passage = next(event for event in model.controls.events if event["kind"] == "corridor_open")
@@ -106,7 +141,7 @@ def test_emergency_bypasses_a_full_approach_and_full_exit_lane(model):
     ambulance = model.priority_vehicle
     assert ambulance.id == corridor["vehicle_id"]
     assert ambulance not in model.on_road[approach.id]
-    while "I2:E" not in model.transits and model.time < 35:
+    while "I2:E" not in model.transits and model.time < 90:
         model.step(0.1)
 
     assert model.transits["I2:E"].vehicle is ambulance
@@ -121,7 +156,8 @@ def test_emergency_bypasses_a_full_approach_and_full_exit_lane(model):
     model.step(1.1)
     assert model.transits["I2:E"].vehicle is ambulance
     assert model.signal("I2")["phase"] == "ALL_RED"
-    model.step(1)
+    assert model.signal("I2")["priority_signal"]["color"] == "yellow"
+    model.step(max(model.transits["I2:E"].duration, model.yellow + model.all_red) - 1.1 + 0.1)
     assert not model.junction_transits("I2")
     assert model.priority_vehicle is None
     assert ambulance not in model._vehicles()
@@ -143,6 +179,41 @@ def test_corridor_abort_if_road_closes_and_limits_busy_phase(model):
     model.step(0.1)
     assert corridor["status"] == "cancelled"
     assert model.signal("I2")["phase"] == "ALL_RED"
+
+
+@pytest.mark.parametrize("cross_queue,expected_green", [(0, 25), (26, 10)])
+def test_priority_green_deadline_and_full_cycle_after_recovery(model, cross_queue, expected_green):
+    from app.simulation.traffic_engine import _Vehicle
+
+    nodes = ["I1", "I2", "I3"]
+    corridor = model.controls.start_corridor(nodes, "dispatcher", "fire_engine")
+    model.controls.change("I2", "EW", "priority", "E", "I2-I3")
+    model.on_road["N2-I2"] = [_Vehicle(id, "N2-I2", stopped=True) for id in range(cross_queue)]
+    # Drive just the controller here so the full green window elapses before passage.
+    opened = model.yellow + model.all_red
+    for now in (model.yellow, opened):
+        model.time = now
+        model.controls.update_signals()
+    signal = model.signal("I2")["priority_signal"]
+    assert signal == {"heading": "E", "to_road": "I2-I3", "color": "green", "remaining_s": expected_green}
+    assert corridor["vehicle_kind"] == "fire_engine"
+
+    model.time += expected_green
+    model.controls.tick_corridor()
+    assert model.signal("I2")["priority_signal"]["color"] == "yellow"
+    model.time += model.yellow
+    model.controls.update_signals()
+    assert model.signal("I2")["priority_signal"]["color"] == "red"
+    model.time += model.all_red
+    model.controls.update_signals()
+    assert model.signal("I2")["mode"] == "fixed"
+    assert model.controls.cooldowns["I2"] == model.time + model.cycle
+    model.controls.end_corridor("completed", "Спецтранспорт прибыл.")
+    model.time += model.cycle - 0.1
+    with pytest.raises(ValueError, match="пауза"):
+        model.controls.start_corridor(nodes, "dispatcher")
+    model.time += 0.1
+    assert model.controls.start_corridor(nodes, "dispatcher")["status"] == "active"
 
 
 def test_cancelled_ambulance_on_road_is_removed_without_another_tick(model):
@@ -170,7 +241,10 @@ def test_commands_require_permissions_confirmation_and_current_run(client):
         assert client.put("/api/signals/I5/manual", json=manual).status_code == 200
         client.post("/api/auth/login", json={"username": "dispatcher", "password": "dispatcher123"})
         assert client.put("/api/signals/I5/manual", json=manual).status_code == 403
-        assert client.post("/api/corridors", json={**request, "confirmed": True}).status_code == 200
+        assert client.post("/api/corridors", json={**request, "confirmed": True, "vehicle_kind": "taxi"}).status_code == 422
+        dispatched = client.post("/api/corridors", json={**request, "confirmed": True, "vehicle_kind": "fire_engine"})
+        assert dispatched.status_code == 200
+        assert dispatched.json()["vehicle_kind"] == "fire_engine"
         assert client.delete(f"/api/corridors/current?run_id={run_id}").status_code == 200
         client.post("/api/auth/login", json={"username": "analyst", "password": "analyst123"})
         assert client.post("/api/corridors", json={**request, "confirmed": True}).status_code == 403

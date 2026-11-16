@@ -92,7 +92,7 @@ class SimulationManager:
             return value
 
         parameters = normalise({"network": network, "scenario": scenario, "seed": seed,
-                                "sim_dt": settings.sim_dt, "model": "traffic-100-v1"})
+                                "sim_dt": settings.sim_dt, "model": "traffic-100-v2"})
         signature = hashlib.sha256(json.dumps(parameters, sort_keys=True, ensure_ascii=False,
                                              separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
         return {"version": 1, "signature": signature, "changed": False,

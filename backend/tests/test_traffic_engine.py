@@ -63,9 +63,12 @@ def test_car_enters_junction_on_green_then_exits_after_clearance_time(network):
     }
     assert not engine._has_space("I1-I4")
     assert engine.get_state()["stats"]["vehicles_in_network"] == 1
+    [transit] = engine.junction_transits("I1")
+    first_speed = car.v
     engine.step(1)
-    assert engine.get_state()["vehicles"][0]["junction"]["progress"] == pytest.approx(0.5)
-    engine.step(1)
+    assert 0 < engine.get_state()["vehicles"][0]["junction"]["progress"] < 0.5
+    assert first_speed <= car.v <= first_speed + 2
+    engine.step(transit.duration - 1)
     assert car.road == "I1-I4" and car.pos == 0
     assert "junction" not in engine.get_state()["vehicles"][0]
 

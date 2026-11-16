@@ -2,12 +2,16 @@
 
 import math
 
+from app.simulation.map_geometry import road_scales, straight_length
+
 
 def resolve_green_wave(network: dict, corridor: list[str] | None = None) -> dict:
     defaults = network.get("green_wave", {})
     selected = list(corridor if corridor is not None else defaults.get("intersections", ["I1", "I2", "I3"]))
-    nodes = {node["id"]: node for node in network["nodes"] if node["type"] == "intersection"}
+    points = {node["id"]: node for node in network["nodes"]}
+    nodes = {node_id: node for node_id, node in points.items() if node["type"] == "intersection"}
     roads = {(road["from"], road["to"]): road for road in network["roads"]}
+    scales = road_scales(network) if corridor is not None else None
     if len(selected) < 2 or len(set(selected)) != len(selected) or any(node not in nodes for node in selected):
         raise ValueError("Выберите не менее двух разных перекрёстков главной улицы.")
     direction = None
@@ -26,6 +30,17 @@ def resolve_green_wave(network: dict, corridor: list[str] | None = None) -> dict
                   else road["length_m"] / (road["speed_limit_kmh"] / 3.6))
         if not isinstance(travel, (int, float)) or not math.isfinite(travel) or travel <= 0:
             raise ValueError("Некорректное время проезда между светофорами.")
+        if scales is not None:
+            # A green wave starts at the incoming stop line. Include the
+            # junction before the road and open one second before arrival.
+            along, across = ("x", "y") if dx else ("y", "x")
+            previous = next((incoming for incoming in roads.values() if incoming["to"] == start
+                             and points[incoming["from"]][across] == a[across]
+                             and (a[along] - points[incoming["from"]][along]) * (dx or dy) > 0), None)
+            if previous is not None:
+                speed = min(previous["speed_limit_kmh"], road["speed_limit_kmh"]) / 3.6
+                crossing = straight_length(scales[previous["id"]], scales[road["id"]]) / speed
+                travel += max(0, crossing - 1)
         offsets.append(round(offsets[-1] + travel, 6))
     return {"intersections": selected, "direction": direction,
             "axis": "NS" if direction in ("N", "S") else "EW", "offsets_s": offsets}
