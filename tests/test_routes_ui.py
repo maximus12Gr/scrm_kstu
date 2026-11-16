@@ -106,14 +106,17 @@ def test_ambulance_passes_a_yielding_queue_while_ordinary_lamps_stay_red(live_pa
         if (!ambulance || ambulance.dataset.road !== 'I1-I2') return false;
         const lamps = document.querySelectorAll('.traffic-signal-lamp.light-active[data-intersection="I2"]');
         const intersection = document.querySelector('.junction[aria-label="Перекрёсток I2"]');
+        const priority = document.querySelector('.priority-signal[data-intersection="I2"][data-color="green"]');
         const yielding = document.querySelectorAll('#network .car[data-road="I1-I2"][data-yielding="true"]');
         return {id: Number(ambulance.dataset.vehicleId), lane: ambulance.dataset.lane,
             passage: intersection.dataset.priorityPassage,
+            priority: priority?.dataset.heading,
             lamps: Array.from(lamps, lamp => lamp.dataset.color),
             yielding: Array.from(yielding, car => Number(car.dataset.vehicleId))};
-    }''', timeout=25000).json_value()
+    }''', timeout=55000).json_value()
     assert view['lane'] == 'priority'
     assert view['passage'] == 'true'
+    assert view['priority'] == 'E'
     assert view['lamps'] == ['red'] * 4
     assert view['yielding'] and set(view['yielding']) <= queue.keys()
 
@@ -123,6 +126,7 @@ def test_ambulance_passes_a_yielding_queue_while_ordinary_lamps_stay_red(live_pa
     assert matched is not None, 'No WebSocket frame shows the ambulance entering I2'
     passage = matched['signals']['I2']
     assert passage['priority_passage'] is True
+    assert passage['priority_signal']['color'] == 'green'
     assert passage['ns'] == passage['ew'] == 'red'
     ambulance = next(car for car in matched['vehicles'] if car['id'] == view['id'])
     assert ambulance['emergency'] is ambulance['priority_lane'] is True
@@ -135,3 +139,27 @@ def test_ambulance_passes_a_yielding_queue_while_ordinary_lamps_stay_red(live_pa
     assert any(car.get('yield_offset', 0) > 0 for car in still_waiting.values())
 
     expect(page.locator(f'.emergency-car[data-vehicle-id="{view["id"]}"][data-road="I2-I3"]')).to_be_visible()
+
+
+def test_demo_fire_engine_uses_confirmation_and_is_shown_on_map(live_page):
+    page = live_page
+    expect(page.locator('#corridor-demo')).to_be_disabled()
+    page.locator('#sim-start').click()
+    page.locator('#corridor-demo').click()
+    expect(page.locator('#corridor-details')).to_have_text('I4 → I5 → I6')
+    assert not page.request.get('/api/simulation/state').json()['state'].get('corridor')
+    page.select_option('#corridor-vehicle', 'fire_engine')
+    with page.expect_response(lambda response: response.url.endswith('/api/corridors')
+                              and response.request.method == 'POST') as activated:
+        page.locator('#corridor-activate').click()
+    assert activated.value.ok, activated.value.text()
+    corridor = activated.value.json()
+    assert corridor['nodes'] == ['I4', 'I5', 'I6']
+    assert corridor['roads'] == ['W2-I4', 'I4-I5', 'I5-I6', 'I6-E2']
+    engine = page.locator('.emergency-car[data-emergency-kind="fire_engine"]')
+    expect(engine).to_have_attribute('data-road', 'W2-I4')
+    expect(page.locator('#corridor-status')).to_contain_text('Пожарная машина')
+    page.locator('[data-speed="10"]').click()
+    expect(engine).to_have_attribute('data-road', 'I6-E2', timeout=20000)
+    expect(engine).to_have_count(0, timeout=10000)
+    expect(page.locator('#corridor-status')).to_contain_text('покинул карту')

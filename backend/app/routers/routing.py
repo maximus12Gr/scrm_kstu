@@ -24,6 +24,7 @@ class CorridorRequest(BaseModel):
     run_id: int = Field(gt=0)
     nodes: list[str] = Field(min_length=2, max_length=9)
     confirmed: Literal[True]
+    vehicle_kind: Literal["ambulance", "fire_engine"] = "ambulance"
 
 
 class ManualSignalRequest(BaseModel):
@@ -63,7 +64,7 @@ async def manual_signal(intersection: str, req: ManualSignalRequest,
 
 @router.post("/corridors")
 async def start_corridor(req: CorridorRequest, user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
-    return await control(req.run_id, "start_corridor", req.nodes, user.username)
+    return await control(req.run_id, "start_corridor", req.nodes, user.username, req.vehicle_kind)
 
 
 @router.delete("/corridors/current")

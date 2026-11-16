@@ -122,40 +122,48 @@
     const offset = car.priorityLane ? PRIORITY_LANE_OFFSET : LANE_OFFSET + YIELD_SPACE * (car.yieldOffset ?? 0);
     if (!car.junction) return roadPose(roadsById.get(car.roadId), car.progress, points, offset);
     const move = car.junction;
-    const a = roadPose(roadsById.get(move.from_road), 1, points, offset);
-    const b = roadPose(roadsById.get(move.to_road), 0, points, offset);
-    const t = move.progress, u = 1 - t, control = 45;
-    const c1 = {x: a.x + Math.cos(a.angle * Math.PI / 180) * control, y: a.y + Math.sin(a.angle * Math.PI / 180) * control};
-    const c2 = {x: b.x - Math.cos(b.angle * Math.PI / 180) * control, y: b.y - Math.sin(b.angle * Math.PI / 180) * control};
-    const x = u ** 3 * a.x + 3 * u ** 2 * t * c1.x + 3 * u * t ** 2 * c2.x + t ** 3 * b.x;
-    const y = u ** 3 * a.y + 3 * u ** 2 * t * c1.y + 3 * u * t ** 2 * c2.y + t ** 3 * b.y;
-    const dx = 3 * u ** 2 * (c1.x - a.x) + 6 * u * t * (c2.x - c1.x) + 3 * t ** 2 * (b.x - c2.x);
-    const dy = 3 * u ** 2 * (c1.y - a.y) + 6 * u * t * (c2.y - c1.y) + 3 * t ** 2 * (b.y - c2.y);
-    return {x, y, angle: Math.atan2(dy, dx) * 180 / Math.PI};
+    const incoming = roadsById.get(move.from_road), outgoing = roadsById.get(move.to_road);
+    const a = roadPose(incoming, 1, points, offset);
+    const b = roadPose(outgoing, 0, points, offset);
+    const before = roadScale(incoming, points), after = roadScale(outgoing, points);
+    const progress = move.progress;
+    // Blend the two road scales so neither stop line introduces a speed jump.
+    const t = progress * (2 * before + (after - before) * progress) / (before + after);
+    const turn = ((b.angle - a.angle + 540) % 360) - 180;
+    if (Math.abs(turn) !== 90) {
+      return {x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, angle: a.angle + turn * t};
+    }
+    const angle = a.angle * Math.PI / 180, exitAngle = b.angle * Math.PI / 180;
+    const radius = ROAD_END - Math.sign(turn) * offset;
+    const along = radius * Math.sin(Math.PI * t / 2);
+    const across = radius * (1 - Math.cos(Math.PI * t / 2));
+    return {x: a.x + Math.cos(angle) * along + Math.cos(exitAngle) * across,
+      y: a.y + Math.sin(angle) * along + Math.sin(exitAngle) * across,
+      angle: a.angle + turn * t};
   }
 
-  function carScale(road, points) {
+  function roadScale(road, points) {
     const a = points.get(road.from), b = points.get(road.to);
     const displayedLength = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)
       - (a.boundary ? 0 : ROAD_END) - (b.boundary ? 0 : ROAD_END));
-    const pixelsPerMeter = displayedLength / (road.length_m || displayedLength);
-    // Пять метров кузова и два метра ширины; семиметровый интервал модели
-    // остаётся видимым зазором даже на коротком участке карты.
-    return {x: 5 * pixelsPerMeter / 24, y: 2 * pixelsPerMeter / 10};
+    return displayedLength / (road.length_m || displayedLength);
   }
 
-  function makeCar(id, emergency) {
+  function makeCar(id, emergencyKind) {
     const palette = ['#67d9d0', '#ffcf72', '#f6f8fc', '#8eb6ff', '#f19c9c'];
     const hash = String(id).split('').reduce((s, c) => s + c.charCodeAt(0), 0);
     const body = palette[hash % palette.length];
-    const auto = el('g', {class: emergency ? 'car emergency-car' : 'car'});
+    const auto = el('g', {class: emergencyKind ? 'car emergency-car' : 'car'});
     auto.append(el('rect', {x: -12, y: -5, width: 24, height: 12, rx: 4, fill: '#1d2938', opacity: .25}));
     for (const wx of [-7, 6]) for (const wy of [-6, 4]) auto.append(el('rect', {x: wx, y: wy, width: 4, height: 2, rx: .7, fill: '#182533'}));
-    if (emergency) {
-      auto.append(el('title', {}, 'Скорая помощь'));
-      auto.append(el('rect', {x: -12, y: -5, width: 24, height: 10, rx: 2, fill: '#fff', class: 'emergency-body'}));
+    if (emergencyKind) {
+      const fire = emergencyKind === 'fire_engine';
+      auto.append(el('title', {}, fire ? 'Пожарная машина' : 'Скорая помощь'));
+      auto.append(el('rect', {x: -12, y: -5, width: 24, height: 10, rx: 2,
+        fill: fire ? '#e44439' : '#fff', class: 'emergency-body'}));
       auto.append(el('path', {d: 'M 5 -4 L 8 -3 L 8 3 L 5 4 Z', fill: '#274b65'}));
-      auto.append(el('path', {d: 'M -7 0 H -1 M -4 -3 V 3', stroke: '#d63343', 'stroke-width': 2}));
+      auto.append(el('path', {d: fire ? 'M -9 -2 H -2 M -9 2 H -2 M -8 -2 V 2 M -5 -2 V 2' : 'M -7 0 H -1 M -4 -3 V 3',
+        stroke: fire ? '#fff' : '#d63343', 'stroke-width': fire ? 1 : 2}));
       auto.append(el('rect', {x: 1, y: -4, width: 2, height: 8, rx: .7, fill: '#2674ff'}));
       return auto;
     }
@@ -192,19 +200,23 @@
     let visible = 0;
     for (const car of state.vehicles) {
       const pose = vehiclePose(car, roadsById, points);
-      const scaleRoad = car.junction ? roadsById.get(car.junction.to_road) : roadsById.get(car.roadId);
-      const scale = carScale(scaleRoad, points);
+      let scale = roadScale(roadsById.get(car.roadId), points);
+      if (car.junction) {
+        const exitScale = roadScale(roadsById.get(car.junction.to_road), points);
+        scale += (exitScale - scale) * car.junction.progress;
+      }
       if (pose.x >= 0 && pose.x <= W && pose.y >= 0 && pose.y <= H) visible++;
-      const emergency = Boolean(car.emergency);
+      const emergencyKind = car.emergency ? car.emergencyKind || 'ambulance' : '';
       let node = carEls.get(car.id);
-      if (!node || node.classList.contains('emergency-car') !== emergency) {
-        const updated = makeCar(car.id, emergency);
+      if (!node || node.dataset.emergencyKind !== emergencyKind) {
+        const updated = makeCar(car.id, emergencyKind);
+        updated.dataset.emergencyKind = emergencyKind;
         if (node) node.replaceWith(updated);
         else carLayer.append(updated);
         carEls.set(car.id, updated);
         node = updated;
       }
-      node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(${scale.x} ${scale.y})`);
+      node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(${5 * scale / 24} ${2.3 * scale / 10})`);
       node.dataset.vehicleId = car.id;
       node.dataset.road = car.roadId;
       node.dataset.location = car.junction ? 'junction' : 'road';
@@ -271,7 +283,7 @@
     const data = {
       id: node.id, level: info.level, worst: info.worst, speed: info.avgSpeed, phase: node.phase, mode: node.mode, rec: node.recommended,
       remaining: Math.ceil(node.remaining_s), crossings: (state.crosswalks || []).filter(c => c.intersection === node.id),
-      metrics: node.metrics, decision: node.decision, directions: node.directions, priorityPassage: node.priorityPassage,
+      metrics: node.metrics, decision: node.decision, directions: node.directions, prioritySignal: node.prioritySignal,
       rows: info.approaches.map(a => [a.dir, a.road.from, a.road.status, a.road.queue, a.road.capacity, a.level, a.cars]),
       hist: history.get(node.id) || []
     };
@@ -299,7 +311,11 @@
     const fact = (k, v) => { facts.append(h('dt', '', k), h('dd', '', v)); };
     fact('Режим', node.mode ? (MODES[node.mode] || node.mode) : 'нет данных');
     fact('Текущая фаза', node.phase ? (PHASES[node.phase] || node.phase) : 'нет данных');
-    if (node.priorityPassage) fact('Проезд', 'Спецтранспорту открыт проезд. Обычные машины уступают.');
+    if (node.prioritySignal) {
+      const {color, to_road, remaining_s} = node.prioritySignal;
+      const label = {green: 'Зелёный', yellow: 'Жёлтый', red: 'Красный'}[color];
+      fact('Сигнал спецтранспорта', `${label} · ${to_road.replace('-', ' → ')} · ${Math.ceil(remaining_s)} с`);
+    }
     if (node.mode === 'manual' && node.remaining_s === 0) fact('Удержание', 'До следующей команды администратора');
     else if (Number.isFinite(node.remaining_s)) fact('До смены фазы', `${Math.ceil(node.remaining_s)} с`);
     const crossings = (state.crosswalks || []).filter(c => c.intersection === node.id);
@@ -314,7 +330,14 @@
       const metric = node.metrics?.[axis];
       if (metric) {
         fact(`Ожидают · ${label}`, `${metric.queue} авто · среднее ожидание ${metric.avg_wait_s} с`);
-        fact(`Скорость · ${label}`, `${metric.avg_speed_kmh} км/ч · заполненность дальше ${Math.round(metric.downstream_occupancy * 100)} %`);
+        const readings = h('dl', 'direction-readings');
+        readings.append(
+          h('dt', '', 'Скорость'), h('dd', '', `${metric.avg_speed_kmh}\u00a0км/ч`),
+          h('dt', '', 'Заполненность дальше'), h('dd', '', `${Math.round(metric.downstream_occupancy * 100)}\u00a0%`)
+        );
+        const values = h('dd', '');
+        values.append(readings);
+        facts.append(h('dt', '', `Движение · ${label}`), values);
         const decision = node.decision?.[axis];
         if (decision && node.mode === 'adaptive') {
           fact(`Расчёт сейчас · ${label}`, `нагрузка ${decision.demand} → ${decision.green_s} с${decision.downstream_limited ? ' · сокращено: дорога дальше заполнена >80 %' : ''}`);

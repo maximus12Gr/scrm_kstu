@@ -127,9 +127,20 @@
         arrow.append(glyph, arrowTitle); group.append(arrow);
         arrows[turn] = {group: arrow, glyph, title: arrowTitle};
       });
+      const priority = element('g', {class: 'priority-signal', 'data-intersection': node.id,
+        'data-heading': heading, display: 'none', role: 'img',
+        transform: `translate(${dx < 0 ? -35 : 35} 0)`});
+      const priorityBox = element('rect', {x: -15, y: -23, width: 30, height: 46, rx: 6,
+        fill: '#152933', stroke: '#b9d5ff', 'stroke-width': 2});
+      const priorityCaption = element('text', {y: -7, 'text-anchor': 'middle', fill: '#fff',
+        'font-size': 10, 'font-weight': 700}, 'СП');
+      const priorityArrow = element('text', {y: 15, 'text-anchor': 'middle', 'font-size': 25,
+        'font-weight': 700});
+      priority.append(priorityBox, priorityCaption, priorityArrow);
+      group.append(priority);
       const title = element('title', {}, 'Красный — остановка');
       group.append(title); layers.signals.append(group);
-      return {group, lamps, title, axis, side, heading, arrows, intersection: node.id};
+      return {group, lamps, title, axis, side, heading, arrows, priority, priorityArrow, intersection: node.id};
     }
 
     function makePerson(id) {
@@ -157,6 +168,19 @@
         const node = nodes.get(lights.intersection) || {};
         const directional = node.directions?.[lights.heading];
         const color = directional?.color || signalColor(node, lights.axis);
+        const priority = node.prioritySignal;
+        if (priority?.heading === lights.heading) {
+          const turn = Object.keys(TURNS).find(key => directional?.movements?.[key]?.to_road === priority.to_road);
+          const target = turn === 'left' ? LEFT[lights.heading] : turn === 'right' ? RIGHT[lights.heading] : lights.heading;
+          lights.priority.removeAttribute('display');
+          lights.priority.setAttribute('data-color', priority.color);
+          lights.priority.setAttribute('aria-label', `Спецтранспорт, ${DESTINATIONS[target]}, ${LIGHT_NAMES[priority.color]}`);
+          lights.priorityArrow.textContent = ARROWS[target];
+          lights.priorityArrow.setAttribute('fill', COLORS[priority.color]);
+        } else {
+          lights.priority.setAttribute('display', 'none');
+          lights.priority.removeAttribute('data-color');
+        }
         for (const [name, lamp] of Object.entries(lights.lamps)) {
           const active = name === color;
           lamp.setAttribute('fill', active ? COLORS[name] : DARK[name]);

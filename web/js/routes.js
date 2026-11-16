@@ -5,6 +5,8 @@
   let user, message, intersection, origin, destination, picking, selected, routeRun;
   let revision = 0, pending = false, dialogSelection, manualVersion = 0;
   let savedEvents = [], eventsLoading = false, session = 0;
+  const DEMO_NODES = ['I4', 'I5', 'I6'];
+  const VEHICLES = {ambulance: 'Скорая помощь', fire_engine: 'Пожарная машина'};
 
   async function request(path, method = 'GET', body) {
     const response = await fetch(path, {
@@ -31,7 +33,7 @@
     revision++;
     selected = routeRun = null;
     $('route-results').replaceChildren();
-    window.TrafficMap.highlightRoute([]);
+    window.TrafficMap.highlightRoute(message?.state?.corridor?.roads || []);
     if (dialog.open) dialog.close();
     controls();
   }
@@ -41,8 +43,12 @@
     const run = activeRun();
     const corridor = message?.state?.corridor;
     const active = corridor?.status === 'active';
+    const signal = corridor && Object.entries(message.state.signals || {})
+      .find(([, value]) => value.mode === 'priority');
+    $('corridor-demo').hidden = !canDispatch;
+    $('corridor-demo').disabled = !run || active || Boolean(signal) || pending;
     $('corridor-review').hidden = !canDispatch || !selected;
-    $('corridor-review').disabled = !run || run !== routeRun || active || pending;
+    $('corridor-review').disabled = !run || run !== routeRun || active || Boolean(signal) || pending;
     $('corridor-cancel').hidden = !canDispatch || !active;
     $('corridor-cancel').disabled = pending || !run;
     $('manual-form').hidden = user?.role !== 'admin' || !intersection;
@@ -51,16 +57,23 @@
     if (corridor) {
       let stage = corridor.reason;
       if (active) {
-        const reserved = corridor.nodes.find(node => message.state.signals?.[node]?.priority_passage);
-        if (reserved) stage = `Спецтранспорту открыт проезд · ${reserved}`;
-        else if (corridor.stage === 'departure') stage = 'Ожидает выезда';
-        else stage = 'В пути' + (corridor.intersection ? ' · ' + corridor.intersection : '');
+        if (signal?.[1].control_target === 'auto') stage = `${signal[0]} восстанавливает обычные фазы`;
+        else if (signal?.[1].priority_passage) {
+          stage = `${signal[0]} · зелёный для спецтранспорта · ${Math.ceil(signal[1].remaining_s)} с`;
+        } else if (signal) {
+          const phase = signal[1].control_stage === 'yellow' ? 'жёлтый' : 'все красные';
+          stage = `${signal[0]} готовит проезд · ${phase}`;
+        } else stage = corridor.stage === 'departure' ? 'Ожидает выезда' : 'В пути';
       }
-      $('corridor-status').textContent = stage + ' · ' + corridor.nodes.join(' → ');
+      const access = corridor.entry_gate && corridor.exit_gate
+        ? ` · Въезд ${corridor.entry_gate} · Выезд ${corridor.exit_gate}` : '';
+      $('corridor-status').textContent = (VEHICLES[corridor.vehicle_kind] || VEHICLES.ambulance) +
+        ' · ' + stage + ' · ' + corridor.nodes.join(' → ') + access;
     } else if (!pending) {
-      $('corridor-status').textContent = selected && canDispatch && run !== routeRun
-        ? 'Пересчитайте маршрут для текущего запуска.' :
-        selected && canDispatch && !run ? 'Для запуска коридора включите моделирование.' : '';
+      if (!canDispatch) $('corridor-status').textContent = '';
+      else if (!run) $('corridor-status').textContent = 'Для запуска коридора нажмите «Пуск».';
+      else if (selected && run !== routeRun) $('corridor-status').textContent = 'Пересчитайте маршрут для текущего запуска.';
+      else $('corridor-status').textContent = '';
     }
   }
 
@@ -129,7 +142,8 @@
         button.addEventListener('click', () => {
           selected = route;
           document.querySelectorAll('.route-option').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
-          window.TrafficMap.highlightRoute(route.roads);
+          const corridor = message?.state?.corridor;
+          window.TrafficMap.highlightRoute(corridor?.status === 'active' ? corridor.roads : route.roads);
           controls();
         });
         $('route-results').append(button);
@@ -140,12 +154,18 @@
     }
   });
 
-  $('corridor-review').addEventListener('click', () => {
-    if (!selected || routeRun !== activeRun()) return;
-    dialogSelection = {run_id: routeRun, nodes: [...selected.nodes], confirmed: true};
-    $('corridor-details').textContent = 'Скорая помощь · ' + describe(selected);
+  function reviewCorridor(nodes, description) {
+    dialogSelection = {run_id: activeRun(), nodes: [...nodes], confirmed: true};
+    $('corridor-details').textContent = description;
     $('corridor-error').textContent = '';
     dialog.showModal();
+  }
+  $('corridor-demo').addEventListener('click', () => {
+    reviewCorridor(DEMO_NODES, DEMO_NODES.join(' → '));
+  });
+  $('corridor-review').addEventListener('click', () => {
+    if (!selected || routeRun !== activeRun()) return;
+    reviewCorridor(selected.nodes, describe(selected));
   });
   $('corridor-dismiss').addEventListener('click', () => dialog.close());
   $('corridor-activate').addEventListener('click', async () => {
@@ -153,7 +173,9 @@
     pending = true;
     $('corridor-activate').disabled = true;
     try {
-      await request('/api/corridors', 'POST', dialogSelection);
+      const corridor = await request('/api/corridors', 'POST',
+        {...dialogSelection, vehicle_kind: $('corridor-vehicle').value});
+      window.TrafficMap.highlightRoute(corridor.roads);
       if (dialog.open) dialog.close();
       refreshEvents();
     } catch (error) {
@@ -206,11 +228,16 @@
     },
     apply(value) {
       const previous = activeRun();
+      const previousCorridor = message?.state?.corridor?.id;
       message = value;
       if (activeRun() !== previous && routeRun && routeRun !== activeRun()) clearRoutes();
       if (selected?.roads.some(id => message.state?.roads[id]?.status === 'closed')) {
         clearRoutes();
         $('route-message').textContent = 'Дорога на выбранном маршруте закрылась. Пересчитайте маршрут.';
+      }
+      const corridor = message.state?.corridor;
+      if (corridor?.id !== previousCorridor) {
+        window.TrafficMap.highlightRoute(corridor?.roads || selected?.roads || []);
       }
       controls();
     },

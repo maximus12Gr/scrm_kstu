@@ -1,9 +1,14 @@
 """Signal overrides and a route-bound emergency vehicle in the offline model."""
+from collections import deque
 from dataclasses import dataclass
+from random import Random
 from uuid import uuid4
 
 
 PRIORITY_APPROACH_BUFFER_S = 2.0
+PRIORITY_APPROACH_LIMIT_S = 20.0
+PRIORITY_MAX_GREEN_S = 25.0
+PRIORITY_BUSY_GREEN_S = 10.0
 
 
 @dataclass
@@ -16,6 +21,7 @@ class Override:
     heading: str | None = None
     outgoing: str | None = None
     yellow_movements: frozenset[tuple[str, str | None]] = frozenset()
+    priority_yellow: bool = False
 
 
 class TrafficControls:
@@ -27,6 +33,7 @@ class TrafficControls:
         self.events: list[dict] = []
         self.active_warnings: set[tuple[str, str]] = set()
         self.next_observation = 0
+        self.access_rng = Random(f"{engine.seed}:emergency-access")
 
     def emit(self, kind, text, *, node=None, level="info", **details):
         self.events.append({"kind": kind, "text": text, "intersectionId": node, "level": level,
@@ -61,11 +68,22 @@ class TrafficControls:
         axis = control.axis if control.stage != "hold" else control.target
         ns = color if axis == "NS" else "red"
         ew = color if axis == "EW" else "red"
+        priority_signal = None
+        if control.owner == "priority" and control.heading and control.outgoing:
+            color_for_priority = "red"
+            if priority_passage:
+                color_for_priority = "green"
+            elif control.priority_yellow and control.stage == "yellow":
+                color_for_priority = "yellow"
+            priority_signal = {"color": color_for_priority, "heading": control.heading,
+                               "to_road": control.outgoing,
+                               "remaining_s": max(0, round(control.until - self.engine.time, 3))}
         return {**base, "phase": axis if (ns, ew) != ("red", "red") else "ALL_RED",
                 "ns": ns, "ew": ew, "lights": {"NS": ns, "EW": ew},
                 "mode": control.owner, "remaining_s": max(0, round(control.until - self.engine.time, 3)),
                 "control_target": control.target, "control_stage": control.stage,
-                "pedestrian_hold": True, "priority_passage": priority_passage}
+                "pedestrian_hold": True, "priority_passage": priority_passage,
+                "priority_signal": priority_signal}
 
     def movement(self, node, heading, outgoing):
         control = self.overrides[node]
@@ -101,14 +119,14 @@ class TrafficControls:
             raise ValueError("На перекрёстке работает приоритетный проезд.")
         if old and old.target == target:
             return
-        if self.corridor and self.corridor["status"] == "active" and node in self.corridor["nodes"]:
+        if self.corridor and self.corridor["status"] == "active" and node in self.corridor["controlled_nodes"]:
             raise ValueError("Перекрёсток входит в действующий коридор.")
         self.change(node, target, "manual")
         label = {"NS": "зелёный Север–Юг", "EW": "зелёный Восток–Запад",
                  "red": "все красные", "auto": "автоматическое управление"}[target]
         self.emit("manual", f"{node}: выбрано {label}.", node=node, target=target, user=user)
 
-    def start_corridor(self, nodes, user):
+    def start_corridor(self, nodes, user, vehicle_kind="ambulance"):
         if self.corridor and self.corridor["status"] == "active":
             raise ValueError("Уже выполняется приоритетный проезд.")
         if any(control.owner == "priority" for control in self.overrides.values()):
@@ -119,16 +137,62 @@ class TrafficControls:
         route = [by_pair.get(pair) for pair in zip(nodes, nodes[1:])]
         if any(road is None or road.status == "closed" for road in route):
             raise ValueError("Маршрут изменился или содержит закрытую дорогу. Пересчитайте его.")
-        if any(node in self.overrides or self.cooldowns.get(node, 0) > self.engine.time for node in nodes[1:-1]):
+        unavailable = set(self.overrides) | {
+            node for node, until in self.cooldowns.items() if until > self.engine.time
+        }
+        if unavailable.intersection(nodes):
             raise ValueError("На маршруте есть ручной режим или действует пауза между приоритетными проездами.")
-        self.corridor = {"id": uuid4().hex, "nodes": list(nodes), "roads": [r.id for r in route],
-                         "vehicle_id": None, "status": "active", "stage": "departure",
+        entry_paths = self.access_paths(nodes, unavailable, entering=True)
+        exit_paths = self.access_paths(nodes, unavailable, entering=False)
+        if not entry_paths or not exit_paths:
+            raise ValueError("Нет доступного въезда к началу маршрута или выезда от его конца.")
+        entry = self.access_rng.choice(entry_paths)
+        exit_path = self.access_rng.choice(exit_paths)
+        full_route = entry + route + exit_path
+        self.corridor = {"id": uuid4().hex, "nodes": list(nodes), "roads": [r.id for r in full_route],
+                         "controlled_nodes": list(dict.fromkeys(road.to for road in full_route[:-1])),
+                         "entry_gate": full_route[0].frm, "exit_gate": full_route[-1].to,
+                         "vehicle_id": None, "vehicle_kind": vehicle_kind, "status": "active", "stage": "departure",
                          "started_s": self.engine.time, "user": user, "served": []}
         self.emit("corridor_requested", "Выбран маршрут спецтранспорта.", node=nodes[0],
-                  corridor_id=self.corridor["id"], nodes=nodes, user=user)
+                  corridor_id=self.corridor["id"], nodes=nodes, user=user, vehicle_kind=vehicle_kind)
         self.emit("corridor_confirmed", "Приоритетный проезд подтверждён.", node=nodes[0],
-                  corridor_id=self.corridor["id"], nodes=nodes, user=user)
+                  corridor_id=self.corridor["id"], nodes=nodes, user=user, vehicle_kind=vehicle_kind,
+                  entry_gate=self.corridor["entry_gate"], exit_gate=self.corridor["exit_gate"])
         return self.corridor
+
+    def access_paths(self, nodes, unavailable, *, entering):
+        """Find one shortest usable approach per nearest boundary gate."""
+        endpoint, neighbor = (nodes[0], nodes[1]) if entering else (nodes[-1], nodes[-2])
+        gate_kind = "entry" if entering else "exit"
+        edges = {}
+        for road in self.engine.roads.values():
+            if road.status != "closed" and road.kind in ("internal", gate_kind):
+                edges.setdefault(road.to if entering else road.frm, []).append(road)
+
+        # Prefer access paths outside the selected route. If the route uses
+        # most of the network, let the vehicle revisit a junction after cooldown.
+        for forbidden in (unavailable.union(set(nodes) - {endpoint}), unavailable):
+            queue = deque([(endpoint, neighbor, [], {endpoint})])
+            candidates = {}
+            shortest = None
+            while queue:
+                node, previous, path, visited = queue.popleft()
+                if shortest is not None and len(path) >= shortest:
+                    break
+                for road in edges.get(node, ()):
+                    target = road.frm if entering else road.to
+                    if target == previous or target in visited or target in forbidden:
+                        continue
+                    next_path = path + [road]
+                    if road.kind == gate_kind:
+                        shortest = len(next_path)
+                        candidates.setdefault(road.id, list(reversed(next_path)) if entering else next_path)
+                    elif node != target:
+                        queue.append((target, node, next_path, visited | {target}))
+            if candidates:
+                return list(candidates.values())
+        return []
 
     def end_corridor(self, status, reason, user=None):
         corridor = self.corridor
@@ -145,8 +209,16 @@ class TrafficControls:
                   corridor_id=corridor["id"], user=user or corridor["user"], nodes=corridor["nodes"])
 
     def release_priority(self, node):
-        self.cooldowns[node] = self.engine.time + 60
-        self.change(node, "auto", "priority")
+        control = self.overrides[node]
+        if control.target == "auto":
+            return
+        control.target = "auto"
+        if control.stage == "hold":
+            control.stage = "yellow"
+            control.axis = None
+            control.until = self.engine.time + self.engine.yellow
+            control.priority_yellow = True
+            control.yellow_movements = frozenset()
         self.emit("corridor_recovery", f"{node}: восстановление обычных фаз.", node=node,
                   corridor_id=self.corridor["id"])
 
@@ -163,14 +235,17 @@ class TrafficControls:
             if control.target == "auto":
                 del self.overrides[node]
                 if control.owner == "priority":
-                    self.emit("corridor_restored", f"{node}: обычные фазы восстановлены.", node=node)
+                    self.cooldowns[node] = now + self.engine.cycle
+                    self.emit("corridor_restored", f"{node}: обычные фазы восстановлены.", node=node,
+                              corridor_id=self.corridor["id"], next_priority_s=self.cooldowns[node])
             else:
                 control.stage = "red" if control.target == "red" else "hold"
                 control.until = now
                 if control.owner == "priority":
-                    control.until = now + 25
+                    control.until = now + PRIORITY_MAX_GREEN_S
                     self.emit("corridor_open", f"{node}: открыт проезд спецтранспорта. Остальные машины уступают.", node=node,
-                              corridor_id=self.corridor["id"])
+                              corridor_id=self.corridor["id"], heading=control.heading, road=control.outgoing)
+                    self.limit_priority(node, control)
 
     def prepare_approach(self, road, next_road, vehicle):
         node = road.to
@@ -184,7 +259,7 @@ class TrafficControls:
         # ambulance is accelerating or a queue makes it arrive later.
         earliest_arrival_s = distance / limit
         clearance_s = self.approach_clearance(node)
-        if earliest_arrival_s > clearance_s + PRIORITY_APPROACH_BUFFER_S:
+        if earliest_arrival_s > min(PRIORITY_APPROACH_LIMIT_S, clearance_s + PRIORITY_APPROACH_BUFFER_S):
             return
         corridor.update(intersection=node, stage="approach")
         if node not in corridor["served"]:
@@ -229,19 +304,21 @@ class TrafficControls:
         for node, control in list(self.overrides.items()):
             if control.owner != "priority" or control.stage != "hold":
                 continue
-            if any(transit.vehicle.emergency for transit in self.engine.junction_transits(node)):
-                continue
-            opposing = "EW" if control.target == "NS" else "NS"
-            adverse = (self.engine._direction_metrics(node, opposing)[0] > 25
-                       or self.engine._outgoing_occupancy(control.outgoing) > 0.8)
-            if adverse:
-                shortened_until = min(control.until, self.engine.time + 10)
-                if shortened_until < control.until - 1e-9:
-                    control.until = shortened_until
-                    self.emit("corridor_limited", f"{node}: приоритет сокращён из-за нагрузки.", node=node,
-                              level="warn", corridor_id=corridor["id"])
             if self.engine.time >= control.until - 1e-9:
                 self.release_priority(node)
+            else:
+                self.limit_priority(node, control)
+
+    def limit_priority(self, node, control):
+        opposing = "EW" if control.target == "NS" else "NS"
+        queue = self.engine._direction_metrics(node, opposing)[0]
+        occupancy = self.engine._outgoing_occupancy(control.outgoing)
+        deadline = self.engine.time + PRIORITY_BUSY_GREEN_S
+        if (queue > 25 or occupancy > 0.8) and deadline < control.until - 1e-9:
+            control.until = deadline
+            self.emit("corridor_limited", f"{node}: приоритет сокращён из-за нагрузки.", node=node,
+                      level="warn", corridor_id=self.corridor["id"], cross_queue=queue,
+                      downstream_occupancy=round(occupancy, 3), green_until_s=deadline)
 
     def observe(self):
         if self.engine.time < self.next_observation:

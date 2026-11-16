@@ -2,7 +2,7 @@
 
 Машины ускоряются до ограничений дороги и оставляют место перед въездом на
 следующую дорогу. Перекрёсток пропускает по одной машине с каждого подхода за
-двухсекундный интервал: встречные потоки одной оси едут одновременно, а
+время проезда: встречные потоки одной оси едут одновременно, а
 поперечная ось ждёт, пока перекрёсток освободится. Повороты и пешеходные
 переходы уступают движениям, которые уже происходят. Реальное время зависит от менеджера, это за пределами
 этой модели.
@@ -16,13 +16,15 @@ from dataclasses import dataclass, field
 from app.simulation.pedestrians import PedestrianModel
 from app.simulation.green_wave import resolve_green_wave
 from app.simulation.controls import TrafficControls
+from app.simulation.map_geometry import (
+    MAP_STOP_LINE, MAP_LANE_OFFSET, MAP_PRIORITY_OFFSET, MAP_YIELD_SPACE, road_scales, straight_length,
+)
 
 GAP_M = 7.0  # Car length plus the minimum following distance.
 ACCEL = 2.0  # m/s²
 COMFORT_DECEL = 4.5  # m/s²
 STOP_LINE_M = 0.5
 MAX_STEP_S = 0.1
-JUNCTION_TRANSIT_S = 2.0  # One car per approach reserves the junction while clearing it.
 DETECTOR_M = 40.0  # Adaptive mode: detector zone before the stop line.
 ROUTE_DECISION_M = 30.0
 YIELD_AHEAD_M = 75.0
@@ -65,7 +67,9 @@ class _Vehicle:
     wait_s: float = 0.0
     next_road: str | None = None
     emergency_route: tuple[str, ...] = ()
+    emergency_leg: int = 0
     emergency: bool = False
+    emergency_kind: str = "ambulance"
     yield_offset: float = 0.0
 
 
@@ -86,10 +90,28 @@ class _Transit:
     from_road: str
     to_road: str
     started_at: float
-    duration: float = JUNCTION_TRANSIT_S
+    length_m: float
+    initial_speed: float
+    cruise_speed: float
 
     def progress(self, time: float) -> float:
-        return min(1.0, max(0.0, (time - self.started_at) / self.duration))
+        elapsed = max(0.0, time - self.started_at)
+        accelerating = min(elapsed, (self.cruise_speed - self.initial_speed) / ACCEL)
+        distance = ((self.initial_speed + ACCEL * accelerating / 2) * accelerating
+                    + self.cruise_speed * (elapsed - accelerating))
+        return min(1.0, distance / self.length_m)
+
+    def speed(self, time: float) -> float:
+        return min(self.cruise_speed, self.initial_speed + ACCEL * max(0.0, time - self.started_at))
+
+    @property
+    def duration(self) -> float:
+        acceleration_distance = (self.cruise_speed ** 2 - self.initial_speed ** 2) / (2 * ACCEL)
+        if self.length_m <= acceleration_distance:
+            end_speed = math.sqrt(self.initial_speed ** 2 + 2 * ACCEL * self.length_m)
+            return (end_speed - self.initial_speed) / ACCEL
+        return ((self.cruise_speed - self.initial_speed) / ACCEL
+                + (self.length_m - acceleration_distance) / self.cruise_speed)
 
 
 def _axis(heading: str) -> str:
@@ -111,10 +133,10 @@ class TrafficEngine:
         if scenario not in network["scenarios"]:
             raise ValueError(f"Неизвестный сценарий {scenario}")
         self.mode = mode
-        self.controls = TrafficControls(self)
         self.green_wave = resolve_green_wave(network, green_wave_corridor) if mode == "coordinated" else None
         self.seed = seed
         self.rng = random.Random(seed)
+        self.controls = TrafficControls(self)
         self.time = 0.0
         self.sc = network["scenarios"][scenario]
         self.duration = float(self.sc.get("duration_s", 3600))
@@ -151,6 +173,7 @@ class TrafficEngine:
                 x0=a["x"], y0=a["y"], x1=b["x"], y1=b["y"],
                 turns=data.get("turn_probabilities", self.turns),
             )
+        self.map_road_scale = road_scales(network)
         self.out: dict[str, dict[str, str]] = {node: {} for node in self.intersections}
         for road in self.roads.values():
             if road.frm in self.out:
@@ -597,14 +620,15 @@ class TrafficEngine:
         if corridor["vehicle_id"] is None:
             route = tuple(corridor["roads"])
             self.priority_vehicle = _Vehicle(self._next_id, route[0], entered_at=self.time,
-                                             emergency_route=route, emergency=True)
+                                             emergency_route=route, emergency=True,
+                                             emergency_kind=corridor["vehicle_kind"])
             self._next_id += 1
             self.total_arrivals += 1
             corridor.update(vehicle_id=self.priority_vehicle.id, stage="driving")
         vehicle = self.priority_vehicle
         if vehicle:
             road = self.roads[vehicle.road]
-            index = vehicle.emergency_route.index(road.id) + 1
+            index = vehicle.emergency_leg + 1
             if index < len(vehicle.emergency_route):
                 vehicle.next_road = vehicle.emergency_route[index]
                 self.controls.prepare_approach(road, vehicle.next_road, vehicle)
@@ -629,13 +653,28 @@ class TrafficEngine:
         self.priority_vehicle = None
         if outgoing is None:
             self._record_arrival(vehicle, dt)
-            self.controls.end_corridor("completed", "Спецтранспорт прибыл. Приоритетный проезд завершён.")
+            self.controls.end_corridor("completed", "Спецтранспорт покинул карту. Приоритетный проезд завершён.")
             return
 
+        self._begin_transit(vehicle, road, outgoing, dt)
+
+    def _begin_transit(self, vehicle: _Vehicle, road: _Road, outgoing: str, dt: float) -> None:
+        destination = self.roads[outgoing]
+        offset = MAP_PRIORITY_OFFSET if vehicle.emergency else MAP_LANE_OFFSET + MAP_YIELD_SPACE * vehicle.yield_offset
+        before, after = self.map_road_scale[road.id], self.map_road_scale[outgoing]
+        if destination.heading == road.heading:
+            length = straight_length(before, after)
+        else:
+            radius = MAP_STOP_LINE - offset if destination.heading == RIGHT[road.heading] else MAP_STOP_LINE + offset
+            length = math.pi * radius / (before + after)
+        incoming_limit = road.vmax * (0.5 if road.status == "slow" else 1.0)
+        outgoing_limit = destination.vmax * (0.5 if destination.status == "slow" else 1.0)
+        cruise_speed = min(incoming_limit, outgoing_limit)
         vehicle.pos = road.length
         vehicle.next_road = None
         self.transits[self.transit_key(road.to, road.heading)] = _Transit(
             vehicle, road.to, road.id, outgoing, round(self.time + dt, 9),
+            length, min(vehicle.v, cruise_speed), cruise_speed,
         )
 
     def _record_arrival(self, vehicle: _Vehicle, dt: float) -> None:
@@ -665,9 +704,9 @@ class TrafficEngine:
                              if self._is_active_emergency(transit.vehicle)), None)
         self._spawn()
         blocked_crosswalks = {
-            f"{transit.intersection}-{self.roads[transit.to_road].heading}"
+            f"{transit.intersection}-{side}"
             for transit in self.transits.values()
-            if self.roads[transit.from_road].heading != self.roads[transit.to_road].heading
+            for side in (RIGHT[RIGHT[self.roads[transit.from_road].heading]], self.roads[transit.to_road].heading)
         }
         self.pedestrians.begin_step(
             self.time, {node: self._phase_signal(node) for node in self.intersections}, blocked_crosswalks,
@@ -699,10 +738,8 @@ class TrafficEngine:
                         self._light_for(road.to, road.heading, next_road) == "green"
                         and self._junction_free(road.to, road.heading, next_road)
                         and next_road is not None and self._has_space(next_road)
-                        and not (
-                            self.roads[next_road].heading != road.heading
-                            and self.pedestrians.blocks_turn(road.to, self.roads[next_road].heading)
-                        )
+                        and not self.pedestrians.blocks_turn(road.to, RIGHT[RIGHT[road.heading]])
+                        and not self.pedestrians.blocks_turn(road.to, self.roads[next_road].heading)
                     )
                     if not can_cross:
                         stop_line = road.length - STOP_LINE_M
@@ -738,16 +775,13 @@ class TrafficEngine:
                     if terminal:
                         self._record_arrival(vehicle, dt)
                     else:
-                        vehicle.pos = road.length
-                        vehicle.next_road = None
-                        self.transits[self.transit_key(road.to, road.heading)] = _Transit(
-                            vehicle, road.to, road_id, next_road, round(self.time + dt, 9),
-                        )
+                        self._begin_transit(vehicle, road, next_road, dt)
         self._advance_emergency(dt)
         for queue in self.on_road.values():
             queue.sort(key=lambda vehicle: (-vehicle.pos, vehicle.id))
         self.time = round(self.time + dt, 9)
         for key, transit in list(self.transits.items()):
+            transit.vehicle.v = transit.speed(self.time)
             if transit.progress(self.time) >= 1 - 1e-9:
                 vehicle, destination = transit.vehicle, self.roads[transit.to_road]
                 vehicle.road = transit.to_road
@@ -755,6 +789,7 @@ class TrafficEngine:
                 vehicle.v = min(vehicle.v, destination.vmax * (0.5 if destination.status == "slow" else 1.0))
                 if vehicle.emergency:
                     if self._is_active_emergency(vehicle):
+                        vehicle.emergency_leg += 1
                         self.priority_vehicle = vehicle
                         self.controls.release_priority(transit.intersection)
                     else:
@@ -783,7 +818,12 @@ class TrafficEngine:
                 (point - self.time for point in self._event_boundaries if point > self.time + 1e-9),
                 default=target - self.time,
             )
-            delta = round(min(MAX_STEP_S, target - self.time, phase_remaining, event_remaining), 9)
+            control_remaining = min(
+                (control.until - self.time for control in self.controls.overrides.values()
+                 if control.until > self.time + 1e-9),
+                default=MAX_STEP_S,
+            )
+            delta = round(min(MAX_STEP_S, target - self.time, phase_remaining, event_remaining, control_remaining), 9)
             if delta <= 0:
                 raise RuntimeError("Сигнальная фаза не может продвинуться")
             self._advance(delta)
@@ -808,7 +848,8 @@ class TrafficEngine:
                 progress = min(vehicle.pos / road.length, 1.0)
                 vehicles.append({
                     "id": vehicle.id, "road": road_id, "pos_m": round(vehicle.pos, 2),
-                    **({"emergency": True, "priority_lane": True} if vehicle.emergency else {}),
+                    **({"emergency": True, "priority_lane": True, "emergency_kind": vehicle.emergency_kind}
+                       if vehicle.emergency else {}),
                     **({"yield_offset": round(vehicle.yield_offset, 3)} if vehicle.yield_offset else {}),
                     "speed_kmh": round(vehicle.v * 3.6, 1),
                     "x": round(road.x0 + (road.x1 - road.x0) * progress, 1),
@@ -818,7 +859,9 @@ class TrafficEngine:
             vehicle, road = transit.vehicle, self.roads[transit.from_road]
             vehicles.append({
                 "id": vehicle.id, "road": transit.from_road, "pos_m": road.length,
-                **({"emergency": True, "priority_lane": True} if vehicle.emergency else {}),
+                **({"emergency": True, "priority_lane": True, "emergency_kind": vehicle.emergency_kind}
+                   if vehicle.emergency else {}),
+                **({"yield_offset": round(vehicle.yield_offset, 3)} if vehicle.yield_offset else {}),
                 "speed_kmh": round(vehicle.v * 3.6, 1), "x": road.x1, "y": road.y1,
                 "junction": {
                     "intersection": transit.intersection, "from_road": transit.from_road,
