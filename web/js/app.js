@@ -4,7 +4,7 @@
 (() => {
   'use strict';
   const W = 1440, H = 1200, NS = 'http://www.w3.org/2000/svg';
-  const LANE_OFFSET = 10, ROAD_END = 60;
+  const LANE_OFFSET = 10, PRIORITY_LANE_OFFSET = 3, YIELD_SPACE = 6, ROAD_END = 60;
   const $ = id => document.getElementById(id);
   const svg = $('network');
   const COLORS = {green: '#219477', yellow: '#e1ad35', red: '#dc6363', gray: '#94a3b8'};
@@ -107,22 +107,23 @@
     }
   }
 
-  function roadPose(road, progress, points) {
+  function roadPose(road, progress, points, offset) {
     const a = points.get(road.from), b = points.get(road.to);
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
     const start = a.boundary ? 0 : ROAD_END;
     const end = b.boundary ? 0 : ROAD_END;
     const distance = start + Math.max(1, len - start - end) * progress;
-    return {x: a.x + dx / len * distance - dy / len * LANE_OFFSET,
-      y: a.y + dy / len * distance + dx / len * LANE_OFFSET,
+    return {x: a.x + dx / len * distance - dy / len * offset,
+      y: a.y + dy / len * distance + dx / len * offset,
       angle: Math.atan2(dy, dx) * 180 / Math.PI};
   }
 
   function vehiclePose(car, roadsById, points) {
-    if (!car.junction) return roadPose(roadsById.get(car.roadId), car.progress, points);
+    const offset = car.priorityLane ? PRIORITY_LANE_OFFSET : LANE_OFFSET + YIELD_SPACE * (car.yieldOffset ?? 0);
+    if (!car.junction) return roadPose(roadsById.get(car.roadId), car.progress, points, offset);
     const move = car.junction;
-    const a = roadPose(roadsById.get(move.from_road), 1, points);
-    const b = roadPose(roadsById.get(move.to_road), 0, points);
+    const a = roadPose(roadsById.get(move.from_road), 1, points, offset);
+    const b = roadPose(roadsById.get(move.to_road), 0, points, offset);
     const t = move.progress, u = 1 - t, control = 45;
     const c1 = {x: a.x + Math.cos(a.angle * Math.PI / 180) * control, y: a.y + Math.sin(a.angle * Math.PI / 180) * control};
     const c2 = {x: b.x - Math.cos(b.angle * Math.PI / 180) * control, y: b.y - Math.sin(b.angle * Math.PI / 180) * control};
@@ -143,13 +144,21 @@
     return {x: 5 * pixelsPerMeter / 24, y: 2 * pixelsPerMeter / 10};
   }
 
-  function makeCar(id) {
+  function makeCar(id, emergency) {
     const palette = ['#67d9d0', '#ffcf72', '#f6f8fc', '#8eb6ff', '#f19c9c'];
     const hash = String(id).split('').reduce((s, c) => s + c.charCodeAt(0), 0);
     const body = palette[hash % palette.length];
-    const auto = el('g', {class: 'car'});
+    const auto = el('g', {class: emergency ? 'car emergency-car' : 'car'});
     auto.append(el('rect', {x: -12, y: -5, width: 24, height: 12, rx: 4, fill: '#1d2938', opacity: .25}));
     for (const wx of [-7, 6]) for (const wy of [-6, 4]) auto.append(el('rect', {x: wx, y: wy, width: 4, height: 2, rx: .7, fill: '#182533'}));
+    if (emergency) {
+      auto.append(el('title', {}, 'Скорая помощь'));
+      auto.append(el('rect', {x: -12, y: -5, width: 24, height: 10, rx: 2, fill: '#fff', class: 'emergency-body'}));
+      auto.append(el('path', {d: 'M 5 -4 L 8 -3 L 8 3 L 5 4 Z', fill: '#274b65'}));
+      auto.append(el('path', {d: 'M -7 0 H -1 M -4 -3 V 3', stroke: '#d63343', 'stroke-width': 2}));
+      auto.append(el('rect', {x: 1, y: -4, width: 2, height: 8, rx: .7, fill: '#2674ff'}));
+      return auto;
+    }
     auto.append(el('rect', {x: -12, y: -5, width: 24, height: 10, rx: 3.5, fill: body}));
     auto.append(el('path', {d: 'M 2 -4 L 5 -3 L 5 3 L 2 4 Z', fill: '#274b65'}));
     auto.append(el('path', {d: 'M -7 -3 L -4 -4 L -4 4 L -7 3 Z', fill: '#365c72'}));
@@ -186,13 +195,21 @@
       const scaleRoad = car.junction ? roadsById.get(car.junction.to_road) : roadsById.get(car.roadId);
       const scale = carScale(scaleRoad, points);
       if (pose.x >= 0 && pose.x <= W && pose.y >= 0 && pose.y <= H) visible++;
+      const emergency = Boolean(car.emergency);
       let node = carEls.get(car.id);
-      if (!node) { node = makeCar(car.id); carEls.set(car.id, node); carLayer.append(node); }
+      if (!node || node.classList.contains('emergency-car') !== emergency) {
+        const updated = makeCar(car.id, emergency);
+        if (node) node.replaceWith(updated);
+        else carLayer.append(updated);
+        carEls.set(car.id, updated);
+        node = updated;
+      }
       node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(${scale.x} ${scale.y})`);
       node.dataset.vehicleId = car.id;
-      node.classList.toggle('emergency-car', Boolean(car.emergency));
       node.dataset.road = car.roadId;
       node.dataset.location = car.junction ? 'junction' : 'road';
+      node.dataset.lane = car.priorityLane ? 'priority' : 'ordinary';
+      node.dataset.yielding = String(car.yieldOffset > 0);
       seen.add(car.id);
     }
     for (const [id, node] of carEls) if (!seen.has(id)) { node.remove(); carEls.delete(id); }
@@ -207,7 +224,8 @@
       const info = junctionInfo(node, points, carsOn);
       const e = junctionEls.get(node.id);
       e.dot.setAttribute('fill', COLORS[info.level]);
-      e.ring.setAttribute('stroke', selected === node.id ? '#008d85' : 'transparent');
+      e.g.dataset.priorityPassage = String(Boolean(node.priorityPassage));
+      e.ring.setAttribute('stroke', node.priorityPassage ? '#2365d8' : selected === node.id ? '#008d85' : 'transparent');
       e.label.style.display = $('show-labels').checked ? '' : 'none';
       if (sample && info.knownCapacity > 0) {
         const series = history.get(node.id) || [];
@@ -253,7 +271,7 @@
     const data = {
       id: node.id, level: info.level, worst: info.worst, speed: info.avgSpeed, phase: node.phase, mode: node.mode, rec: node.recommended,
       remaining: Math.ceil(node.remaining_s), crossings: (state.crosswalks || []).filter(c => c.intersection === node.id),
-      metrics: node.metrics, decision: node.decision, directions: node.directions,
+      metrics: node.metrics, decision: node.decision, directions: node.directions, priorityPassage: node.priorityPassage,
       rows: info.approaches.map(a => [a.dir, a.road.from, a.road.status, a.road.queue, a.road.capacity, a.level, a.cars]),
       hist: history.get(node.id) || []
     };
@@ -281,6 +299,7 @@
     const fact = (k, v) => { facts.append(h('dt', '', k), h('dd', '', v)); };
     fact('Режим', node.mode ? (MODES[node.mode] || node.mode) : 'нет данных');
     fact('Текущая фаза', node.phase ? (PHASES[node.phase] || node.phase) : 'нет данных');
+    if (node.priorityPassage) fact('Проезд', 'Спецтранспорту открыт проезд. Обычные машины уступают.');
     if (node.mode === 'manual' && node.remaining_s === 0) fact('Удержание', 'До следующей команды администратора');
     else if (Number.isFinite(node.remaining_s)) fact('До смены фазы', `${Math.ceil(node.remaining_s)} с`);
     const crossings = (state.crosswalks || []).filter(c => c.intersection === node.id);

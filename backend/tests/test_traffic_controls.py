@@ -54,7 +54,7 @@ def test_priority_vehicle_lives_on_route_and_emits_arrival(model):
     assert not model.controls.overrides
 
 
-def test_priority_prepares_green_before_arrival_without_interrupting_pedestrians(model):
+def test_priority_prepares_passage_before_arrival_without_interrupting_pedestrians(model):
     from app.simulation.traffic_engine import _Vehicle
 
     # Pedestrians are crossing I2 when an eastbound ambulance approaches.
@@ -66,7 +66,7 @@ def test_priority_prepares_green_before_arrival_without_interrupting_pedestrians
     ambulance = _Vehicle(model._next_id, approach.id, pos=approach.length - distance, v=approach.vmax,
                          emergency_route=tuple(corridor["roads"]), emergency=True)
     corridor["vehicle_id"] = ambulance.id
-    model.on_road[approach.id].append(ambulance)
+    model.priority_vehicle = ambulance
 
     model.step(0.1)
     assert model.signal("I2")["ns"] == "yellow"
@@ -81,8 +81,52 @@ def test_priority_prepares_green_before_arrival_without_interrupting_pedestrians
     assert model.transits["I2:E"].to_road == "I2-I5"
     assert not model.pedestrians.crossing["I2-E"]
     assert ambulance.wait_s == 0
-    green = next(event for event in model.controls.events if event["kind"] == "corridor_green")
-    assert green["time_s"] < model.transits["I2:E"].started_at
+    signal = model.signal("I2")
+    assert signal["priority_passage"]
+    assert set(signal["lights"].values()) == {"red"}
+    assert signal["directions"]["E"]["movements"]["right"]["color"] == "red"
+    passage = next(event for event in model.controls.events if event["kind"] == "corridor_open")
+    assert passage["time_s"] < model.transits["I2:E"].started_at
+
+
+def test_emergency_bypasses_a_full_approach_and_full_exit_lane(model):
+    from app.simulation.traffic_engine import _Vehicle
+
+    approach, outgoing = model.roads["I1-I2"], model.roads["I2-I3"]
+    approach.capacity = outgoing.capacity = 1
+    # I2 normally serves north–south initially. Its eastbound leader needs a
+    # different turn than the ambulance and used to block it indefinitely.
+    leader = _Vehicle(100, approach.id, pos=approach.length - 0.5, next_road="I2-I5")
+    model.on_road[approach.id].append(leader)
+    model.on_road[outgoing.id].append(_Vehicle(101, outgoing.id, pos=0))
+    assert not model._has_space(approach.id)
+    assert not model._has_space(outgoing.id)
+    corridor = model.controls.start_corridor(["I1", "I2", "I3"], "dispatcher")
+    model.step(0.1)
+    ambulance = model.priority_vehicle
+    assert ambulance.id == corridor["vehicle_id"]
+    assert ambulance not in model.on_road[approach.id]
+    while "I2:E" not in model.transits and model.time < 35:
+        model.step(0.1)
+
+    assert model.transits["I2:E"].vehicle is ambulance
+    assert model.transits["I2:E"].to_road == outgoing.id
+    assert ambulance.wait_s == 0
+    assert leader.pos == pytest.approx(approach.length - 0.5)
+    assert leader.yield_offset > 0
+    assert model.signal("I2")["priority_passage"]
+
+    # Cancel while the ambulance is already committed across the intersection.
+    model.controls.end_corridor("cancelled", "Отменено диспетчером.")
+    model.step(1.1)
+    assert model.transits["I2:E"].vehicle is ambulance
+    assert model.signal("I2")["phase"] == "ALL_RED"
+    model.step(1)
+    assert not model.junction_transits("I2")
+    assert model.priority_vehicle is None
+    assert ambulance not in model._vehicles()
+    assert model.withdrawn_emergency == 1
+    assert model.signal("I2")["mode"] == "fixed"
 
 
 def test_corridor_abort_if_road_closes_and_limits_busy_phase(model):
@@ -98,7 +142,19 @@ def test_corridor_abort_if_road_closes_and_limits_busy_phase(model):
     model._base_status["I2-I3"] = "closed"
     model.step(0.1)
     assert corridor["status"] == "cancelled"
-    assert model.signal("I2")["ew"] == "yellow"
+    assert model.signal("I2")["phase"] == "ALL_RED"
+
+
+def test_cancelled_ambulance_on_road_is_removed_without_another_tick(model):
+    model.controls.start_corridor(["I1", "I2", "I3"], "dispatcher")
+    model.step(0.1)
+    assert model.priority_vehicle is not None
+
+    model.controls.end_corridor("cancelled", "Отменено диспетчером.")
+
+    assert model.priority_vehicle is None
+    assert model.withdrawn_emergency == 1
+    assert not any(vehicle.get("emergency") for vehicle in model.get_state()["vehicles"])
 
 
 def test_commands_require_permissions_confirmation_and_current_run(client):

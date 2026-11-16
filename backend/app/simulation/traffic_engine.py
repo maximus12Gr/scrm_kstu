@@ -25,6 +25,9 @@ MAX_STEP_S = 0.1
 JUNCTION_TRANSIT_S = 2.0  # One car per approach reserves the junction while clearing it.
 DETECTOR_M = 40.0  # Adaptive mode: detector zone before the stop line.
 ROUTE_DECISION_M = 30.0
+YIELD_AHEAD_M = 75.0
+YIELD_BEHIND_M = 15.0
+YIELD_SPEED_M_S = 5 / 3.6
 
 RIGHT = {"N": "E", "E": "S", "S": "W", "W": "N"}
 LEFT = {value: key for key, value in RIGHT.items()}
@@ -63,6 +66,7 @@ class _Vehicle:
     next_road: str | None = None
     emergency_route: tuple[str, ...] = ()
     emergency: bool = False
+    yield_offset: float = 0.0
 
 
 @dataclass
@@ -167,6 +171,8 @@ class TrafficEngine:
             for gate in self.entries
         }
         self.on_road: dict[str, list[_Vehicle]] = {road_id: [] for road_id in self.roads}
+        self.priority_vehicle: _Vehicle | None = None
+        self.withdrawn_emergency = 0
         self.transits: dict[str, _Transit] = {}
         self._next_id = 1
         self.completed = 0
@@ -548,7 +554,8 @@ class TrafficEngine:
     def _has_space(self, road_id: str, position: float = 0.0) -> bool:
         road = self.roads[road_id]
         queue = self.on_road[road_id]
-        reserved = any(transit.to_road == road_id for transit in self.transits.values())
+        reserved = any(transit.to_road == road_id and not transit.vehicle.emergency
+                       for transit in self.transits.values())
         return (
             road.status != "closed" and not reserved and len(queue) < road.capacity
             and (not queue or min(vehicle.pos for vehicle in queue) - position >= GAP_M - 1e-9)
@@ -570,22 +577,92 @@ class TrafficEngine:
                 self._next_id += 1
                 self.on_road[road_id].append(vehicle)
 
+    def _is_active_emergency(self, vehicle: _Vehicle) -> bool:
+        corridor = self.controls.corridor
+        return bool(corridor and corridor["status"] == "active" and corridor["vehicle_id"] == vehicle.id)
+
+    def withdraw_emergency(self, vehicle_id: int | None) -> None:
+        # An ambulance already crossing stays in transit until it clears the junction.
+        if self.priority_vehicle and self.priority_vehicle.id == vehicle_id:
+            self.priority_vehicle = None
+            self.withdrawn_emergency += 1
+
+    def _prepare_emergency(self) -> None:
+        corridor = self.controls.corridor
+        if (corridor and corridor["status"] == "active"
+                and any(self.roads[r].status == "closed" for r in corridor["roads"])):
+            self.controls.end_corridor("cancelled", "Коридор отменён: одна из дорог закрыта.")
+        if not corridor or corridor["status"] != "active":
+            return
+        if corridor["vehicle_id"] is None:
+            route = tuple(corridor["roads"])
+            self.priority_vehicle = _Vehicle(self._next_id, route[0], entered_at=self.time,
+                                             emergency_route=route, emergency=True)
+            self._next_id += 1
+            self.total_arrivals += 1
+            corridor.update(vehicle_id=self.priority_vehicle.id, stage="driving")
+        vehicle = self.priority_vehicle
+        if vehicle:
+            road = self.roads[vehicle.road]
+            index = vehicle.emergency_route.index(road.id) + 1
+            if index < len(vehicle.emergency_route):
+                vehicle.next_road = vehicle.emergency_route[index]
+                self.controls.prepare_approach(road, vehicle.next_road, vehicle)
+
+    def _advance_emergency(self, dt: float) -> None:
+        vehicle = self.priority_vehicle
+        if vehicle is None:
+            return
+        road = self.roads[vehicle.road]
+        outgoing = vehicle.next_road
+        may_cross = outgoing is None or self.controls.permits_emergency(vehicle, road, outgoing)
+        vmax = road.vmax * (0.5 if road.status == "slow" else 1.0)
+        speed = min(vmax, vehicle.v + ACCEL * dt)
+        if not may_cross:
+            distance = max(0.0, road.length - STOP_LINE_M - vehicle.pos)
+            speed = min(speed, math.sqrt(2 * COMFORT_DECEL * distance), distance / dt)
+        vehicle.pos += speed * dt
+        self._update_vehicle_motion(vehicle, speed, dt)
+        if vehicle.pos < road.length:
+            return
+
+        self.priority_vehicle = None
+        if outgoing is None:
+            self._record_arrival(vehicle, dt)
+            self.controls.end_corridor("completed", "Спецтранспорт прибыл. Приоритетный проезд завершён.")
+            return
+
+        vehicle.pos = road.length
+        vehicle.next_road = None
+        self.transits[self.transit_key(road.to, road.heading)] = _Transit(
+            vehicle, road.to, road.id, outgoing, round(self.time + dt, 9),
+        )
+
+    def _record_arrival(self, vehicle: _Vehicle, dt: float) -> None:
+        self.completed += 1
+        self.total_travel_s += self.time + dt - vehicle.entered_at
+        self.total_stops += vehicle.stops
+        self.total_wait_s += vehicle.wait_s
+
+    def _update_vehicle_motion(self, vehicle: _Vehicle, speed: float, dt: float) -> None:
+        vehicle.v = speed
+        if speed < 0.1:
+            if not vehicle.stopped:
+                vehicle.stops += 1
+                vehicle.stopped_since = self.time
+            vehicle.wait_s += dt
+            vehicle.stopped = True
+        else:
+            vehicle.stopped = False
+            vehicle.stopped_since = None
+
     def _advance(self, dt: float) -> None:
         self._apply_events()
-        corridor = self.controls.corridor
-        active_corridor = corridor is not None and corridor["status"] == "active"
-        if active_corridor and any(self.roads[r].status == "closed" for r in corridor["roads"]):
-            self.controls.end_corridor("cancelled", "Коридор отменён: одна из дорог закрыта.")
-            active_corridor = False
-        if active_corridor and corridor["vehicle_id"] is None:
-            first = corridor["roads"][0]
-            if self._has_space(first):
-                vehicle = _Vehicle(self._next_id, first, entered_at=self.time,
-                                   emergency_route=tuple(corridor["roads"]), emergency=True)
-                self._next_id += 1
-                self.total_arrivals += 1
-                self.on_road[first].append(vehicle)
-                corridor.update(vehicle_id=vehicle.id, stage="driving")
+        self._prepare_emergency()
+        priority = self.priority_vehicle
+        if priority is None and self.controls.corridor and self.controls.corridor["status"] == "active":
+            priority = next((transit.vehicle for transit in self.transits.values()
+                             if self._is_active_emergency(transit.vehicle)), None)
         self._spawn()
         blocked_crosswalks = {
             f"{transit.intersection}-{self.roads[transit.to_road].heading}"
@@ -606,19 +683,12 @@ class TrafficEngine:
             for vehicle in queue:
                 limit = leader_pos - GAP_M if leader_pos is not None else None
                 next_road = None
-                emergency = active_corridor and corridor["vehicle_id"] == vehicle.id
-                if vehicle.emergency_route and not emergency:
-                    vehicle.emergency_route = ()
-                terminal = road.kind == "exit" or (emergency and road_id == vehicle.emergency_route[-1])
+                terminal = road.kind == "exit"
                 can_cross = terminal
                 if not terminal:
-                    if emergency:
-                        next_road = vehicle.emergency_route[vehicle.emergency_route.index(road_id) + 1]
-                        vehicle.next_road = next_road
-                        self.controls.prepare_approach(road, next_road, vehicle)
-                    elif vehicle.next_road is None or self.roads[vehicle.next_road].status == "closed":
+                    if vehicle.next_road is None or self.roads[vehicle.next_road].status == "closed":
                         vehicle.next_road = self._choose_next(road)
-                    if (not emergency and self.mode == "adaptive" and not self.junction_transits(road.to)
+                    if (self.mode == "adaptive" and not self.junction_transits(road.to)
                             and vehicle.pos >= road.length - ROUTE_DECISION_M
                             and (vehicle.next_road is None or not self._movement_available(road, vehicle.next_road))):
                         alternative = self._choose_next(road, green_only=True)
@@ -638,7 +708,14 @@ class TrafficEngine:
                         stop_line = road.length - STOP_LINE_M
                         limit = stop_line if limit is None else min(limit, stop_line)
 
+                yielding = (priority is not None and priority.road == road_id
+                            and -YIELD_BEHIND_M <= vehicle.pos - priority.pos <= YIELD_AHEAD_M)
                 speed = min(vmax, vehicle.v + ACCEL * dt)
+                if yielding:
+                    vehicle.yield_offset = min(1.0, vehicle.yield_offset + dt)
+                    speed = min(speed, max(YIELD_SPEED_M_S, vehicle.v - COMFORT_DECEL * dt))
+                elif vehicle.yield_offset:
+                    vehicle.yield_offset = max(0.0, vehicle.yield_offset - dt)
                 if limit is not None:
                     speed = min(speed, math.sqrt(2 * COMFORT_DECEL * max(0.0, limit - vehicle.pos)))
                 position = vehicle.pos + speed * dt
@@ -653,38 +730,20 @@ class TrafficEngine:
 
                 speed = min(speed, max(0.0, (position - vehicle.pos) / dt))
                 vehicle.pos = position
-                vehicle.v = speed
-                if speed < 0.1:
-                    if not vehicle.stopped:
-                        vehicle.stops += 1
-                        vehicle.stopped_since = self.time
-                    vehicle.wait_s += dt
-                    vehicle.stopped = True
-                else:
-                    vehicle.stopped = False
-                    vehicle.stopped_since = None
+                self._update_vehicle_motion(vehicle, speed, dt)
 
                 leader_pos = vehicle.pos
                 if vehicle.pos >= road.length:
                     self.on_road[road_id].remove(vehicle)
                     if terminal:
-                        self.completed += 1
-                        self.total_travel_s += self.time + dt - vehicle.entered_at
-                        self.total_stops += vehicle.stops
-                        self.total_wait_s += vehicle.wait_s
-                        if emergency:
-                            self.controls.end_corridor("completed", "Спецтранспорт прибыл. Приоритетный проезд завершён.")
+                        self._record_arrival(vehicle, dt)
                     else:
                         vehicle.pos = road.length
                         vehicle.next_road = None
                         self.transits[self.transit_key(road.to, road.heading)] = _Transit(
                             vehicle, road.to, road_id, next_road, round(self.time + dt, 9),
                         )
-                        if emergency and road.to in self.controls.overrides:
-                            control = self.controls.overrides[road.to]
-                            if control.owner == "priority" and control.stage == "hold":
-                                self.controls.release_priority(road.to)
-
+        self._advance_emergency(dt)
         for queue in self.on_road.values():
             queue.sort(key=lambda vehicle: (-vehicle.pos, vehicle.id))
         self.time = round(self.time + dt, 9)
@@ -694,15 +753,22 @@ class TrafficEngine:
                 vehicle.road = transit.to_road
                 vehicle.pos = 0.0
                 vehicle.v = min(vehicle.v, destination.vmax * (0.5 if destination.status == "slow" else 1.0))
-                self.on_road[transit.to_road].append(vehicle)
-                self.on_road[transit.to_road].sort(key=lambda car: (-car.pos, car.id))
+                if vehicle.emergency:
+                    if self._is_active_emergency(vehicle):
+                        self.priority_vehicle = vehicle
+                        self.controls.release_priority(transit.intersection)
+                    else:
+                        self.withdrawn_emergency += 1
+                else:
+                    self.on_road[transit.to_road].append(vehicle)
+                    self.on_road[transit.to_road].sort(key=lambda car: (-car.pos, car.id))
                 del self.transits[key]
         self.pedestrians.finish_step(self.time)
         self._apply_events()
         self._advance_signal_clocks(dt)
         if self.controls.overrides:
             self.controls.update_signals()
-        if active_corridor:
+        if self.controls.corridor and self.controls.corridor["status"] == "active":
             self.controls.tick_corridor()
 
     def step(self, dt: float) -> None:
@@ -728,17 +794,22 @@ class TrafficEngine:
 
     def _vehicles(self) -> list[_Vehicle]:
         return ([vehicle for queue in self.on_road.values() for vehicle in queue]
+                + ([self.priority_vehicle] if self.priority_vehicle else [])
                 + [transit.vehicle for transit in self.transits.values()])
 
     def get_state(self) -> dict:
         vehicles = []
         for road_id, queue in self.on_road.items():
             road = self.roads[road_id]
-            for vehicle in queue:
+            road_vehicles = queue
+            if self.priority_vehicle and self.priority_vehicle.road == road_id:
+                road_vehicles = [*queue, self.priority_vehicle]
+            for vehicle in road_vehicles:
                 progress = min(vehicle.pos / road.length, 1.0)
                 vehicles.append({
                     "id": vehicle.id, "road": road_id, "pos_m": round(vehicle.pos, 2),
-                    **({"emergency": True} if vehicle.emergency else {}),
+                    **({"emergency": True, "priority_lane": True} if vehicle.emergency else {}),
+                    **({"yield_offset": round(vehicle.yield_offset, 3)} if vehicle.yield_offset else {}),
                     "speed_kmh": round(vehicle.v * 3.6, 1),
                     "x": round(road.x0 + (road.x1 - road.x0) * progress, 1),
                     "y": round(road.y0 + (road.y1 - road.y0) * progress, 1),
@@ -747,7 +818,7 @@ class TrafficEngine:
             vehicle, road = transit.vehicle, self.roads[transit.from_road]
             vehicles.append({
                 "id": vehicle.id, "road": transit.from_road, "pos_m": road.length,
-                **({"emergency": True} if vehicle.emergency else {}),
+                **({"emergency": True, "priority_lane": True} if vehicle.emergency else {}),
                 "speed_kmh": round(vehicle.v * 3.6, 1), "x": road.x1, "y": road.y1,
                 "junction": {
                     "intersection": transit.intersection, "from_road": transit.from_road,
@@ -758,7 +829,8 @@ class TrafficEngine:
             road_id: {
                 "vehicles": len(queue), "stopped": sum(vehicle.stopped for vehicle in queue),
                 "status": self.roads[road_id].status,
-                "reserved": sum(transit.to_road == road_id for transit in self.transits.values()),
+                "reserved": sum(transit.to_road == road_id and not transit.vehicle.emergency
+                                for transit in self.transits.values()),
                 "avg_speed_kmh": round(sum(vehicle.v for vehicle in queue) / len(queue) * 3.6, 1) if queue else 0.0,
             }
             for road_id, queue in self.on_road.items()
@@ -837,5 +909,6 @@ class TrafficEngine:
             "vehicles_left_in_network": len(self._vehicles()),
             "waiting_to_enter": sum(len(queue) for queue in self._arrivals.values()),
             "arrived_vehicles": self.total_arrivals,
+            **({"withdrawn_emergency": self.withdrawn_emergency} if self.withdrawn_emergency else {}),
             **self.pedestrians.summary(),
         }

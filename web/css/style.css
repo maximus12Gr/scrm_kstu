@@ -139,7 +139,10 @@ label.inline{display:flex;align-items:center;gap:10px}label.inline input{width:8
 .comparison-bar{opacity:.9}.comparison-table{margin-top:8px}
 .route-panel{margin:0 0 20px;padding:16px}.route-panel h3{margin:0 0 8px}.route-panel p{font-size:13px}.route-option{margin:6px 8px 6px 0;padding:9px;border:1px solid #c7d9df;border-radius:7px;background:#f7fafb;color:#203447}.route-option[aria-pressed=true]{border-color:#2769de;background:#e5efff}
 #corridor-dialog{max-width:32rem;width:calc(100% - 40px);border:1px solid #c7d9df;border-radius:12px;padding:20px;color:#203447}#corridor-dialog::backdrop{background:#132d43a3}
-.emergency-car{filter:drop-shadow(0 0 4px #2674ff)}.emergency-car rect{stroke:#1755da;stroke-width:1.2}.forecast-risk{color:#a13731;font-weight:600}#forecast-results button{margin:4px}#manual-form{margin-top:14px}
+.emergency-car{filter:drop-shadow(0 0 2px #2674ff)}
+.emergency-car .emergency-body{stroke:#1755da;stroke-width:1.2}
+.junction[data-priority-passage="true"] circle:first-child{stroke-width:4;stroke-dasharray:5 3}
+.forecast-risk{color:#a13731;font-weight:600}#forecast-results button{margin:4px}#manual-form{margin-top:14px}
 #comparison-message{min-height:20px;font-size:12px;color:#627783}
 @media(max-width:900px){.analytics-grid{grid-template-columns:1fr}.metric-chart-help{min-height:0}}
 @media(max-width:620px){#analytics{padding:18px 12px}.analytics-toolbar{align-items:stretch;flex-direction:column}.analytics-toolbar select{font-size:13px}.metric-chart{padding:14px 8px}.metric-chart-head{gap:6px}.metric-chart-head h3{font-size:14px}.metric-chart-value{font-size:21px}.metric-chart-reading{gap:4px}.analytics-selection h3{font-size:18px}#analytics .runs-head{align-items:flex-start;flex-direction:column}.comparison{padding:14px 8px}.comparison-chart{min-width:560px}.comparison .table-scroll{overflow:auto}}
