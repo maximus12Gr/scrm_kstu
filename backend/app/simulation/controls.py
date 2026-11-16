@@ -56,7 +56,8 @@ class TrafficControls:
         control = self.overrides.get(node)
         if not control:
             return base
-        color = {"yellow": "yellow", "hold": "green"}.get(control.stage, "red")
+        priority_passage = control.owner == "priority" and control.stage == "hold"
+        color = "red" if priority_passage else {"yellow": "yellow", "hold": "green"}.get(control.stage, "red")
         axis = control.axis if control.stage != "hold" else control.target
         ns = color if axis == "NS" else "red"
         ew = color if axis == "EW" else "red"
@@ -64,18 +65,31 @@ class TrafficControls:
                 "ns": ns, "ew": ew, "lights": {"NS": ns, "EW": ew},
                 "mode": control.owner, "remaining_s": max(0, round(control.until - self.engine.time, 3)),
                 "control_target": control.target, "control_stage": control.stage,
-                "pedestrian_hold": True}
+                "pedestrian_hold": True, "priority_passage": priority_passage}
 
     def movement(self, node, heading, outgoing):
         control = self.overrides[node]
         if control.stage == "yellow":
             return "yellow" if (heading, outgoing) in control.yellow_movements else "red"
         signal = self.phase(node, {})
-        color = signal["ns" if heading in ("N", "S") else "ew"]
-        if (control.stage == "hold" and control.owner == "priority"
-                and (control.heading != heading or control.outgoing != outgoing)):
-            return "red"
-        return color
+        return signal["ns" if heading in ("N", "S") else "ew"]
+
+    def junction_clear(self, node):
+        return not self.engine.junction_transits(node) and not any(
+            self.engine.pedestrians.crossing[f"{node}-{side}"] for side in ("N", "E", "S", "W")
+        )
+
+    def permits_emergency(self, vehicle, road, outgoing):
+        control = self.overrides.get(road.to)
+        corridor = self.corridor
+        return bool(
+            corridor and corridor["status"] == "active" and corridor["vehicle_id"] == vehicle.id
+            and control and control.owner == "priority" and control.stage == "hold"
+            and control.heading == road.heading and control.outgoing == outgoing
+            and self.engine.time < control.until
+            and self.engine.roads[outgoing].status != "closed"
+            and self.junction_clear(road.to)
+        )
 
     def manual(self, node, target, user):
         if node not in self.engine.intersections:
@@ -121,6 +135,8 @@ class TrafficControls:
         if not corridor or corridor["status"] != "active":
             return
         corridor.update(status=status, stage=status, finished_s=self.engine.time, reason=reason)
+        if status == "cancelled":
+            self.engine.withdraw_emergency(corridor["vehicle_id"])
         for node, control in list(self.overrides.items()):
             if control.owner == "priority" and control.target != "auto":
                 self.release_priority(node)
@@ -142,8 +158,7 @@ class TrafficControls:
             if control.stage == "yellow":
                 control.stage, control.until = "clearance", now + self.engine.all_red
                 continue
-            if (self.engine.junction_transits(node) or
-                    any(self.engine.pedestrians.crossing[f"{node}-{side}"] for side in ("N", "E", "S", "W"))):
+            if not self.junction_clear(node):
                 continue
             if control.target == "auto":
                 del self.overrides[node]
@@ -154,13 +169,14 @@ class TrafficControls:
                 control.until = now
                 if control.owner == "priority":
                     control.until = now + 25
-                    self.emit("corridor_green", f"{node}: открыт проезд спецтранспорта.", node=node,
+                    self.emit("corridor_open", f"{node}: открыт проезд спецтранспорта. Остальные машины уступают.", node=node,
                               corridor_id=self.corridor["id"])
 
     def prepare_approach(self, road, next_road, vehicle):
         node = road.to
         corridor = self.corridor
-        if not corridor or corridor["status"] != "active" or node in self.overrides or node in corridor["served"]:
+        if (not corridor or corridor["status"] != "active" or node in self.overrides
+                or self.cooldowns.get(node, 0) > self.engine.time):
             return
         distance = road.length - vehicle.pos
         limit = road.vmax * (0.5 if road.status == "slow" else 1.0)
@@ -171,7 +187,8 @@ class TrafficControls:
         if earliest_arrival_s > clearance_s + PRIORITY_APPROACH_BUFFER_S:
             return
         corridor.update(intersection=node, stage="approach")
-        corridor["served"].append(node)
+        if node not in corridor["served"]:
+            corridor["served"].append(node)
         self.change(node, "NS" if road.heading in ("N", "S") else "EW",
                     "priority", road.heading, next_road)
         self.emit("corridor_approach", f"{node}: подготовка приоритетного проезда.", node=node,
@@ -211,6 +228,8 @@ class TrafficControls:
             return
         for node, control in list(self.overrides.items()):
             if control.owner != "priority" or control.stage != "hold":
+                continue
+            if any(transit.vehicle.emergency for transit in self.engine.junction_transits(node)):
                 continue
             opposing = "EW" if control.target == "NS" else "NS"
             adverse = (self.engine._direction_metrics(node, opposing)[0] > 25

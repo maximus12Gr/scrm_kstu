@@ -1,6 +1,25 @@
+import json
+
 import pytest
 
 expect = pytest.importorskip('playwright.sync_api').expect
+
+
+@pytest.fixture
+def live_network(live_network, request):
+    if not getattr(request, 'param', {}).get('priority_queue'):
+        return live_network
+    network = json.loads(live_network.read_text(encoding='utf-8'))
+    # A short first road makes the ambulance reach I2 during the initial
+    # ordinary red. Keep real queued vehicles and the complete city topology.
+    approach = next(road for road in network['roads'] if road['id'] == 'I1-I2')
+    approach.update(length_m=70, capacity_veh=10)
+    network['signal_defaults'].update(green_s=41, cycle_s=90)
+    network['scenarios']['S1'].update(entry_rates_veh_h={}, initial_queues=[
+        {'road': approach['id'], 'count': approach['capacity_veh'], 'wait_s': 30},
+    ])
+    live_network.write_text(json.dumps(network, ensure_ascii=False), encoding='utf-8')
+    return live_network
 
 
 def test_route_selection_on_map_uses_server_and_highlights_road(live_page):
@@ -46,3 +65,73 @@ def test_dispatcher_opens_confirmation_and_can_cancel_corridor(live_page):
     page.locator('#corridor-cancel').click()
     expect(page.locator('#corridor-status')).to_contain_text('отменён')
     expect(page.locator('#notifications')).to_contain_text('отменён')
+
+
+@pytest.mark.parametrize('live_network', [{'priority_queue': True}], indirect=True)
+def test_ambulance_passes_a_yielding_queue_while_ordinary_lamps_stay_red(live_page):
+    page = live_page
+    frames = []
+
+    def watch_socket(socket):
+        if socket.url.endswith('/ws/state'):
+            socket.on('framereceived', lambda payload: frames.append(json.loads(payload)))
+
+    page.on('websocket', watch_socket)
+    page.reload()
+    expect(page.locator('#sim-start')).to_be_enabled()
+    page.select_option('#scenario', 'S1')
+    page.locator('#sim-start').click()
+    expect(page.locator('#sim-pause')).to_be_enabled()
+    before = page.request.get('/api/simulation/state').json()['state']
+    assert before['signals']['I2']['ew'] == 'red'
+    queue = {car['id']: car['pos_m'] for car in before['vehicles'] if car['road'] == 'I1-I2'}
+    assert len(queue) == 10
+
+    for choice, node in (('origin', 'I1'), ('destination', 'I3')):
+        page.locator(f'#route-pick-{choice}').click()
+        page.get_by_role('button', name=f'Перекрёсток {node}', exact=True).locator('circle').first.click()
+    page.locator('#route-calculate').click()
+    page.locator('.route-option').filter(has_text='I1 → I2 → I3 ·').click()
+    page.locator('#corridor-review').click()
+    with page.expect_response(lambda response: response.url.endswith('/api/corridors')
+                              and response.request.method == 'POST') as activated:
+        page.locator('#corridor-activate').click()
+    assert activated.value.ok, activated.value.text()
+    expect(page.locator('#corridor-dialog')).to_be_hidden()
+
+    # Capture the SVG during the crossing, when the passage and red lamps
+    # belong to the same rendered frame. The server emits 10 frames per second.
+    view = page.wait_for_function('''() => {
+        const ambulance = document.querySelector('#network .emergency-car[data-location="junction"]');
+        if (!ambulance || ambulance.dataset.road !== 'I1-I2') return false;
+        const lamps = document.querySelectorAll('.traffic-signal-lamp.light-active[data-intersection="I2"]');
+        const intersection = document.querySelector('.junction[aria-label="Перекрёсток I2"]');
+        const yielding = document.querySelectorAll('#network .car[data-road="I1-I2"][data-yielding="true"]');
+        return {id: Number(ambulance.dataset.vehicleId), lane: ambulance.dataset.lane,
+            passage: intersection.dataset.priorityPassage,
+            lamps: Array.from(lamps, lamp => lamp.dataset.color),
+            yielding: Array.from(yielding, car => Number(car.dataset.vehicleId))};
+    }''', timeout=25000).json_value()
+    assert view['lane'] == 'priority'
+    assert view['passage'] == 'true'
+    assert view['lamps'] == ['red'] * 4
+    assert view['yielding'] and set(view['yielding']) <= queue.keys()
+
+    matched = next((frame['state'] for frame in reversed(frames) if frame.get('state')
+                    and any(car['id'] == view['id'] and car.get('junction', {}).get('intersection') == 'I2'
+                            for car in frame['state']['vehicles'])), None)
+    assert matched is not None, 'No WebSocket frame shows the ambulance entering I2'
+    passage = matched['signals']['I2']
+    assert passage['priority_passage'] is True
+    assert passage['ns'] == passage['ew'] == 'red'
+    ambulance = next(car for car in matched['vehicles'] if car['id'] == view['id'])
+    assert ambulance['emergency'] is ambulance['priority_lane'] is True
+    assert ambulance['junction']['from_road'] == 'I1-I2'
+    assert ambulance['junction']['to_road'] == 'I2-I3'
+    still_waiting = {car['id']: car for car in matched['vehicles'] if car['id'] in queue}
+    assert still_waiting.keys() == queue.keys()
+    assert all(car['road'] == 'I1-I2' and not car.get('junction') and car['speed_kmh'] == 0
+               and car['pos_m'] == queue[car_id] for car_id, car in still_waiting.items())
+    assert any(car.get('yield_offset', 0) > 0 for car in still_waiting.values())
+
+    expect(page.locator(f'.emergency-car[data-vehicle-id="{view["id"]}"][data-road="I2-I3"]')).to_be_visible()

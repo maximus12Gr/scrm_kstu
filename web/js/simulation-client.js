@@ -131,6 +131,7 @@
         mode: live?.signals[n.code]?.mode || 'fixed', phase: signalPhase(live?.signals[n.code]),
         ns: live?.signals[n.code]?.ns || 'red', ew: live?.signals[n.code]?.ew || 'red',
         directions: live?.signals[n.code]?.directions,
+        priorityPassage: live?.signals[n.code]?.priority_passage === true,
         remaining_s: live?.signals[n.code]?.remaining_s,
         recommended: {nsGreen: live?.signals[n.code]?.ns_green_s ?? network.signal_defaults.green_s,
           ewGreen: live?.signals[n.code]?.ew_green_s ?? network.signal_defaults.green_s},
@@ -142,6 +143,8 @@
           speed: road?.avg_speed_kmh ?? (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null)};
       }),
       vehicles: (live?.vehicles || []).map(v => ({id: String(v.id), roadId: v.road, junction: v.junction, emergency: v.emergency,
+        priorityLane: v.priority_lane === true,
+        yieldOffset: Number.isFinite(v.yield_offset) ? Math.min(1, Math.max(0, v.yield_offset)) : 0,
         progress: Math.min(1, Math.max(0, v.pos_m / network.roads.find(r => r.code === v.road).length_m))})),
       crosswalks: live?.crosswalks || [], pedestrians: live?.pedestrians || [],
       notifications: [...window.TrafficOperations.events, ...events]

@@ -49,8 +49,13 @@
     $('manual-form').querySelector('button').disabled = !run;
     $('manual-title').textContent = 'Ручное управление · ' + (intersection || '');
     if (corridor) {
-      const stage = active ? (corridor.stage === 'departure' ? 'Ожидает выезда' :
-        'В пути' + (corridor.intersection ? ' · ' + corridor.intersection : '')) : corridor.reason;
+      let stage = corridor.reason;
+      if (active) {
+        const reserved = corridor.nodes.find(node => message.state.signals?.[node]?.priority_passage);
+        if (reserved) stage = `Спецтранспорту открыт проезд · ${reserved}`;
+        else if (corridor.stage === 'departure') stage = 'Ожидает выезда';
+        else stage = 'В пути' + (corridor.intersection ? ' · ' + corridor.intersection : '');
+      }
       $('corridor-status').textContent = stage + ' · ' + corridor.nodes.join(' → ');
     } else if (!pending) {
       $('corridor-status').textContent = selected && canDispatch && run !== routeRun
