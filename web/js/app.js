@@ -4,7 +4,14 @@
 (() => {
   'use strict';
   const W = 1440, H = 1200, NS = 'http://www.w3.org/2000/svg';
-  const LANE_OFFSET = 10, PRIORITY_LANE_OFFSET = 3, YIELD_SPACE = 6, ROAD_END = 60;
+  const LANE_WIDTH = 12, ROAD_HALF = 3 * LANE_WIDTH;
+  const CAR_LENGTH = 10, CAR_WIDTH = 5.5;
+  const PRIORITY_LANE_OFFSET = 3, YIELD_SPACE = 2, ROAD_END = 60;
+  const LANE_MARKS = [
+    'M-8 2 H-2 Q4 2 4 -5 M0 -1 L4 -5 L8 -1',
+    'M-8 0 H7 M3 -4 L7 0 L3 4',
+    'M-8 -2 H-2 Q4 -2 4 5 M0 1 L4 5 L8 1',
+  ];
   const $ = id => document.getElementById(id);
   const svg = $('network');
   const COLORS = {green: '#219477', yellow: '#e1ad35', red: '#dc6363', gray: '#94a3b8'};
@@ -64,7 +71,9 @@
     const bg = el('g'), roads = el('g'), cars = el('g'), junctions = el('g');
     // Декоративные кварталы между соседними линиями перекрёстков: в расчётах не участвуют.
     for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
-      const x = xs[i] + 32, y = ys[j] + 32, w = xs[i + 1] - xs[i] - 64, hh = ys[j + 1] - ys[j] - 64;
+      const margin = ROAD_HALF + 8;
+      const x = xs[i] + margin, y = ys[j] + margin;
+      const w = xs[i + 1] - x - margin, hh = ys[j + 1] - y - margin;
       if (w < 40 || hh < 40) continue;
       bg.append(el('rect', {x, y, width: w, height: hh, rx: 18, fill: '#e2ece5'}));
       bg.append(el('rect', {x: x + 16, y: y + 16, width: w * .375, height: hh * .33, rx: 7, fill: '#cad8d4', stroke: '#f8fbfa', 'stroke-width': 3}));
@@ -76,15 +85,41 @@
       }
     }
     roadEls.clear(); junctionEls.clear();
+    const roadHalos = el('g'), surfaces = el('g'), markings = el('g', {'pointer-events': 'none'});
+    roads.append(roadHalos, surfaces, markings);
+    const medians = new Set();
     for (const road of state.roads) {
       const a = points.get(road.from), b = points.get(road.to);
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
-      const ox = -dy / len * LANE_OFFSET, oy = dx / len * LANE_OFFSET;
-      const line = (stroke, width, extra = {}) => el('line', {x1: a.x + ox, y1: a.y + oy, x2: b.x + ox, y2: b.y + oy, stroke, 'stroke-width': width, 'stroke-linecap': 'round', ...extra});
-      const halo = line('#94a3b8', 24), asphalt = line('#465562', 16);
-      const centre = el('line', {x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#d6dee2', 'stroke-width': 1, 'stroke-dasharray': '7 9'});
-      roads.append(halo, asphalt, centre);
-      roadEls.set(road.id, {halo, asphalt, centre});
+      const line = (offset, stroke, width, start = 0, end = 0, extra = {}) =>
+        el('line', {x1: a.x - dy / len * offset + dx / len * start,
+          y1: a.y + dx / len * offset + dy / len * start,
+          x2: b.x - dy / len * offset - dx / len * end,
+          y2: b.y + dx / len * offset - dy / len * end, stroke, 'stroke-width': width, ...extra});
+      const halo = line(ROAD_HALF / 2, '#94a3b8', ROAD_HALF + 6, 0, 0, {'data-road-halo': road.id});
+      const asphalt = line(ROAD_HALF / 2, '#465562', ROAD_HALF, 0, 0, {'data-road-surface': road.id});
+      roadHalos.append(halo);
+      surfaces.append(asphalt);
+      const start = a.boundary ? 0 : ROAD_END, end = b.boundary ? 0 : ROAD_END;
+      const median = [road.from, road.to].sort().join('/');
+      if (!medians.has(median)) {
+        medians.add(median);
+        markings.append(line(0, '#e7c875', 1.5, start, end));
+      }
+      const slowMark = line(ROAD_HALF - 1, '#ffcf72', 2, start, end, {'stroke-dasharray': '7 9'});
+      markings.append(slowMark);
+      for (const lane of [1, 2]) {
+        markings.append(line(lane * LANE_WIDTH, '#d6dee2', 1, start, end,
+          {'stroke-dasharray': '6 8', 'data-lane-divider': road.id}));
+      }
+      if (!b.boundary && len - start - end > 30) {
+        LANE_MARKS.forEach((path, lane) => {
+          const pose = roadPose(road, 1 - 16 / (len - start - end), points, (lane + 0.5) * LANE_WIDTH);
+          markings.append(el('path', {d: path, transform: `translate(${pose.x} ${pose.y}) rotate(${pose.angle})`,
+            fill: 'none', stroke: '#f1f5f9', 'stroke-width': 1.2, 'stroke-linecap': 'round', 'data-lane-arrow': road.id}));
+        });
+      }
+      roadEls.set(road.id, {halo, asphalt, slowMark});
     }
     for (const node of inner) {
       const g = el('g', {class: 'junction', tabindex: 0, role: 'button', 'aria-label': `Перекрёсток ${node.id}`});
@@ -102,7 +137,7 @@
     carLayer = cars; carEls.clear();
     svg.replaceChildren(bg, roads, junctions, cars);
     if (window.TrafficScene) {
-      scene = window.TrafficScene.build({svg, points, intersections: inner, roadHalf: 20, crossingOffset: 44});
+      scene = window.TrafficScene.build({svg, points, intersections: inner, roadHalf: ROAD_HALF, crossingOffset: 44});
       svg.insertBefore(scene.layers.crosswalks, junctions);
     }
   }
@@ -119,7 +154,8 @@
   }
 
   function vehiclePose(car, roadsById, points) {
-    const offset = car.priorityLane ? PRIORITY_LANE_OFFSET : LANE_OFFSET + YIELD_SPACE * (car.yieldOffset ?? 0);
+    const offset = car.priorityLane ? PRIORITY_LANE_OFFSET :
+      (0.5 + (car.lanePosition ?? 1)) * LANE_WIDTH + YIELD_SPACE * (car.yieldOffset ?? 0);
     if (!car.junction) return roadPose(roadsById.get(car.roadId), car.progress, points, offset);
     const move = car.junction;
     const incoming = roadsById.get(move.from_road), outgoing = roadsById.get(move.to_road);
@@ -191,8 +227,7 @@
       const e = roadEls.get(road.id), closed = road.status === 'closed';
       e.halo.setAttribute('stroke', routeRoads.has(road.id) ? '#2769de' : COLORS[levelOf(ratioOf(road))]);
       e.asphalt.setAttribute('stroke', closed ? '#8a96a0' : '#465562');
-      e.centre.setAttribute('stroke', road.status === 'slow' ? '#ffcf72' : '#d6dee2');
-      e.centre.setAttribute('stroke-width', road.status === 'slow' ? 2.5 : 1);
+      e.slowMark.setAttribute('visibility', road.status === 'slow' ? 'visible' : 'hidden');
     }
 
     // Машины: создаём недостающие, двигаем существующие, убираем исчезнувшие.
@@ -200,11 +235,6 @@
     let visible = 0;
     for (const car of state.vehicles) {
       const pose = vehiclePose(car, roadsById, points);
-      let scale = roadScale(roadsById.get(car.roadId), points);
-      if (car.junction) {
-        const exitScale = roadScale(roadsById.get(car.junction.to_road), points);
-        scale += (exitScale - scale) * car.junction.progress;
-      }
       if (pose.x >= 0 && pose.x <= W && pose.y >= 0 && pose.y <= H) visible++;
       const emergencyKind = car.emergency ? car.emergencyKind || 'ambulance' : '';
       let node = carEls.get(car.id);
@@ -216,11 +246,11 @@
         carEls.set(car.id, updated);
         node = updated;
       }
-      node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(${5 * scale / 24} ${2.3 * scale / 10})`);
+      node.setAttribute('transform', `translate(${pose.x} ${pose.y}) rotate(${pose.angle}) scale(${CAR_LENGTH / 24} ${CAR_WIDTH / 10})`);
       node.dataset.vehicleId = car.id;
       node.dataset.road = car.roadId;
       node.dataset.location = car.junction ? 'junction' : 'road';
-      node.dataset.lane = car.priorityLane ? 'priority' : 'ordinary';
+      node.dataset.lane = car.priorityLane ? 'priority' : car.lane || 'straight';
       node.dataset.yielding = String(car.yieldOffset > 0);
       seen.add(car.id);
     }
@@ -344,7 +374,7 @@
         }
       }
     }
-    if (node.mode === 'adaptive' && node.directions) {
+    if (node.directions) {
       const colors = {red: 'красный', yellow: 'жёлтый', green: 'зелёный'};
       for (const [heading, label] of [['N', '↑ На север'], ['S', '↓ На юг'], ['E', '→ На восток'], ['W', '← На запад']]) {
         const movements = node.directions[heading]?.movements;

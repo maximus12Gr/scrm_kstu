@@ -13,7 +13,7 @@ def test_demo_load_freeze_reload_and_start(live_page, tmp_path):
     page = live_page
     page.select_option("#mode", "adaptive")
     load_demo(page, "D_NS")
-    assert page.locator("#network .car").count() == 121
+    assert page.locator("#network .car").count() == 216
     assert page.locator("#scenario").input_value() == "D_NS"
     assert page.locator("#model-time").inner_text() == "00:00"
     assert page.locator("#sim-start").inner_text() == "Пуск"
@@ -30,7 +30,7 @@ def test_demo_load_freeze_reload_and_start(live_page, tmp_path):
     page.wait_for_timeout(1200)
     assert page.locator("#demo-preset").input_value() == "D_BLOCK"
     load_demo(page, "D_BLOCK")
-    assert page.locator("#network .car").count() == 169
+    assert page.locator("#network .car").count() == 282
     assert "сокращено" in page.locator("#details").inner_text()
     page.screenshot(path=str(tmp_path / "demo-desktop.png"), full_page=True)
     load_demo(page, "D_NS")
@@ -40,9 +40,9 @@ def test_demo_load_freeze_reload_and_start(live_page, tmp_path):
     assert page.locator("#sim-load").is_disabled()
     page.wait_for_function("document.getElementById('model-time').textContent !== '00:00'")
     assert transforms(page) != frozen
-    page.wait_for_function("Array.from(document.querySelectorAll('#network .car')).some(car => Number(car.dataset.vehicleId) > 121)")
+    page.wait_for_function("Array.from(document.querySelectorAll('#network .car')).some(car => Number(car.dataset.vehicleId) > 216)")
     live = page.request.get("/api/simulation/state").json()["state"]
-    assert any(car["id"] > 121 and car["road"].split('-')[0][0] in 'NSEW' for car in live["vehicles"])
+    assert any(car["id"] > 216 and car["road"].split('-')[0][0] in 'NSEW' for car in live["vehicles"])
     page.locator("#sim-reset").click()
     page.wait_for_function("!document.getElementById('sim-load').disabled")
     assert page.locator("#network .car").count() == 0
@@ -58,7 +58,7 @@ def test_demo_controls_fit_mobile(live_page, tmp_path):
     page.set_viewport_size({"width": 390, "height": 844})
     page.select_option("#mode", "adaptive")
     load_demo(page, "D_EW")
-    assert page.locator("#network .car").count() == 122
+    assert page.locator("#network .car").count() == 224
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=str(tmp_path / "demo-mobile.png"), full_page=True)
 

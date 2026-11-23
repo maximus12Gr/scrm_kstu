@@ -178,7 +178,7 @@ def validate_network(data: dict) -> None:
                 queued_roads.add(road_id)
                 road = next(road for road in data["roads"] if road["id"] == road_id)
                 count = queue.get("count")
-                capacity = min(road.get("capacity_veh", int(road["length_m"] // 7)), int(road["length_m"] // 7))
+                capacity = min(road.get("capacity_veh", int(road["length_m"] // 7)), 3 * int(road["length_m"] // 7))
                 if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= capacity:
                     raise NetworkFileError(f"Сценарий {code}: очередь не помещается на дороге {road_id}")
                 _number(queue.get("wait_s", 0), f"Сценарий {code}: ожидание", nonnegative=True)

@@ -9,7 +9,7 @@ import pytest
 from app.config import settings
 from app.network_loader import NetworkFileError, validate_network
 from app.simulation.manager import manager
-from app.simulation.traffic_engine import GAP_M, TrafficEngine
+from app.simulation.traffic_engine import GAP_M, LANES, TrafficEngine
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def demo_client(client):
     client.post("/api/simulation/reset")
 
 
-@pytest.mark.parametrize("scenario,total", [("D_NS", 121), ("D_EW", 122), ("D_BLOCK", 169), ("D_BALANCED", 120)])
+@pytest.mark.parametrize("scenario,total", [("D_NS", 216), ("D_EW", 224), ("D_BLOCK", 282), ("D_BALANCED", 216)])
 def test_demo_is_repeatable_and_uses_identical_vehicles_in_both_modes(network, scenario, total):
     fixed = TrafficEngine(network, scenario, 42, "fixed")
     adaptive = TrafficEngine(network, scenario, 42, "adaptive")
@@ -35,6 +35,9 @@ def test_demo_is_repeatable_and_uses_identical_vehicles_in_both_modes(network, s
     # Every prepared queue spans at least half of its actual road length.
     for road_id, queue in adaptive.on_road.items():
         if queue:
+            assert {car.lane for car in queue} == set(LANES)
+            assert all(car.lane == adaptive._turn(adaptive.roads[road_id].heading, car.next_road)
+                       for car in queue)
             assert max(car.pos for car in queue) - min(car.pos for car in queue) >= adaptive.roads[road_id].length / 2
     assert set(adaptive.rates) == set(adaptive.entries)
     assert all(rate > 0 for rate in adaptive.rates.values())
@@ -45,7 +48,11 @@ def test_demo_is_repeatable_and_uses_identical_vehicles_in_both_modes(network, s
             positions = sorted(car.pos for car in queue)
             assert len(positions) <= adaptive.roads[road_id].capacity
             assert all(0 <= pos <= adaptive.roads[road_id].length for pos in positions)
-            assert all(b - a >= GAP_M - 1e-6 for a, b in zip(positions, positions[1:]))
+            for lane in LANES:
+                following = sorted(car.pos for car in queue if lane in adaptive._occupied_lanes(car, adaptive.roads[road_id]))
+                gap = adaptive.roads[road_id].gap
+                assert all(b - a >= gap - 1e-6 for a, b in zip(following, following[1:]))
+                assert gap * adaptive.map_road_scale[road_id] >= 12 - 1e-6
     repeated = TrafficEngine(network, scenario, 42, "adaptive")
     repeated.step(30)
     assert adaptive.get_state() == repeated.get_state()
@@ -132,7 +139,7 @@ def test_reloading_reset_roles_and_invalid_requests(demo_client):
         assert c.post("/api/simulation/prepare", json=params).status_code == (403 if role == "analyst" else 200)
     first = c.get("/api/simulation/state").json()
     c.post("/api/simulation/prepare", json={**params, "scenario": "D_BLOCK"})
-    assert len(c.get("/api/simulation/state").json()["state"]["vehicles"]) == 169
+    assert len(c.get("/api/simulation/state").json()["state"]["vehicles"]) == 282
     c.post("/api/simulation/prepare", json=params)
     assert c.get("/api/simulation/state").json() == first
     for invalid in ({"scenario": "missing"}, {"mode": "bad"}, {"speed": 3}, {"seed": -1}):

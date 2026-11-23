@@ -12,9 +12,9 @@
   },
   "coordinates": "метры; x — на восток, y — на юг (как на экране)",
   "turn_probabilities": {
-    "straight": 0.7,
-    "right": 0.15,
-    "left": 0.15
+    "straight": 0.4,
+    "right": 0.3,
+    "left": 0.3
   },
   "signal_defaults": {
     "cycle_s": 90,
@@ -176,7 +176,7 @@
       "to": "I2",
       "length_m": 250,
       "speed_limit_kmh": 40,
-      "capacity_veh": 35,
+      "capacity_veh": 87,
       "status": "open",
       "kind": "internal"
     },
@@ -186,7 +186,7 @@
       "to": "I1",
       "length_m": 250,
       "speed_limit_kmh": 40,
-      "capacity_veh": 35,
+      "capacity_veh": 87,
       "status": "open",
       "kind": "internal"
     },
@@ -196,7 +196,7 @@
       "to": "I3",
       "length_m": 300,
       "speed_limit_kmh": 50,
-      "capacity_veh": 42,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -206,7 +206,7 @@
       "to": "I2",
       "length_m": 300,
       "speed_limit_kmh": 50,
-      "capacity_veh": 42,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -216,7 +216,7 @@
       "to": "I5",
       "length_m": 300,
       "speed_limit_kmh": 50,
-      "capacity_veh": 42,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -226,7 +226,7 @@
       "to": "I4",
       "length_m": 300,
       "speed_limit_kmh": 50,
-      "capacity_veh": 42,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -236,7 +236,7 @@
       "to": "I6",
       "length_m": 350,
       "speed_limit_kmh": 60,
-      "capacity_veh": 50,
+      "capacity_veh": 87,
       "status": "open",
       "kind": "internal"
     },
@@ -246,7 +246,7 @@
       "to": "I5",
       "length_m": 350,
       "speed_limit_kmh": 60,
-      "capacity_veh": 50,
+      "capacity_veh": 87,
       "status": "open",
       "kind": "internal"
     },
@@ -256,7 +256,7 @@
       "to": "I8",
       "length_m": 400,
       "speed_limit_kmh": 60,
-      "capacity_veh": 57,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -266,7 +266,7 @@
       "to": "I7",
       "length_m": 400,
       "speed_limit_kmh": 60,
-      "capacity_veh": 57,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -276,7 +276,7 @@
       "to": "I9",
       "length_m": 300,
       "speed_limit_kmh": 40,
-      "capacity_veh": 42,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -286,7 +286,7 @@
       "to": "I8",
       "length_m": 300,
       "speed_limit_kmh": 40,
-      "capacity_veh": 42,
+      "capacity_veh": 90,
       "status": "open",
       "kind": "internal"
     },
@@ -296,7 +296,7 @@
       "to": "I4",
       "length_m": 300,
       "speed_limit_kmh": 50,
-      "capacity_veh": 42,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -306,7 +306,7 @@
       "to": "I1",
       "length_m": 300,
       "speed_limit_kmh": 50,
-      "capacity_veh": 42,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -316,7 +316,7 @@
       "to": "I7",
       "length_m": 300,
       "speed_limit_kmh": 60,
-      "capacity_veh": 42,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -326,7 +326,7 @@
       "to": "I4",
       "length_m": 300,
       "speed_limit_kmh": 60,
-      "capacity_veh": 42,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -336,7 +336,7 @@
       "to": "I5",
       "length_m": 250,
       "speed_limit_kmh": 60,
-      "capacity_veh": 35,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -346,7 +346,7 @@
       "to": "I2",
       "length_m": 250,
       "speed_limit_kmh": 60,
-      "capacity_veh": 35,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -356,7 +356,7 @@
       "to": "I8",
       "length_m": 400,
       "speed_limit_kmh": 40,
-      "capacity_veh": 57,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -366,7 +366,7 @@
       "to": "I5",
       "length_m": 400,
       "speed_limit_kmh": 40,
-      "capacity_veh": 57,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -376,7 +376,7 @@
       "to": "I6",
       "length_m": 350,
       "speed_limit_kmh": 40,
-      "capacity_veh": 50,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -386,7 +386,7 @@
       "to": "I3",
       "length_m": 350,
       "speed_limit_kmh": 40,
-      "capacity_veh": 50,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -396,7 +396,7 @@
       "to": "I9",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -406,7 +406,7 @@
       "to": "I6",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 78,
       "status": "open",
       "kind": "internal"
     },
@@ -416,7 +416,7 @@
       "to": "I1",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "entry"
     },
@@ -426,7 +426,7 @@
       "to": "N1",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "exit"
     },
@@ -436,7 +436,7 @@
       "to": "I7",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "entry"
     },
@@ -446,7 +446,7 @@
       "to": "S1",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "exit"
     },
@@ -456,7 +456,7 @@
       "to": "I2",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "entry"
     },
@@ -466,7 +466,7 @@
       "to": "N2",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "exit"
     },
@@ -476,7 +476,7 @@
       "to": "I8",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "entry"
     },
@@ -486,7 +486,7 @@
       "to": "S2",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "exit"
     },
@@ -496,7 +496,7 @@
       "to": "I3",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "entry"
     },
@@ -506,7 +506,7 @@
       "to": "N3",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "exit"
     },
@@ -516,7 +516,7 @@
       "to": "I9",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "entry"
     },
@@ -526,7 +526,7 @@
       "to": "S3",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 57,
       "status": "open",
       "kind": "exit"
     },
@@ -536,7 +536,7 @@
       "to": "I1",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "entry"
     },
@@ -546,7 +546,7 @@
       "to": "W1",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "exit"
     },
@@ -556,7 +556,7 @@
       "to": "I3",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "entry"
     },
@@ -566,7 +566,7 @@
       "to": "E1",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "exit"
     },
@@ -576,7 +576,7 @@
       "to": "I4",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "entry"
     },
@@ -586,7 +586,7 @@
       "to": "W2",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "exit"
     },
@@ -596,7 +596,7 @@
       "to": "I6",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "entry"
     },
@@ -606,7 +606,7 @@
       "to": "E2",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "exit"
     },
@@ -616,7 +616,7 @@
       "to": "I7",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "entry"
     },
@@ -626,7 +626,7 @@
       "to": "W3",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "exit"
     },
@@ -636,7 +636,7 @@
       "to": "I9",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "entry"
     },
@@ -646,7 +646,7 @@
       "to": "E3",
       "length_m": 200,
       "speed_limit_kmh": 50,
-      "capacity_veh": 28,
+      "capacity_veh": 63,
       "status": "open",
       "kind": "exit"
     }
@@ -716,7 +716,7 @@
   "scenarios": {
     "D_NS": {
       "name": "Демо: очередь Север–Юг",
-      "description": "I5: 72 машины на оси Север–Юг ждут по 60 с, на оси Восток–Запад — 49 машин по 10 с. Главные очереди занимают около 75 % дороги, поперечные — не меньше половины. После пуска машины продолжают поступать со всех 12 внешних въездов, сильнее с севера и юга.",
+      "description": "I5: 122 машины на оси Север–Юг ждут по 60 с, на оси Восток–Запад — 94 машины по 10 с. Главные очереди занимают около 75 % дороги, поперечные — не меньше половины. После пуска машины продолжают поступать со всех 12 внешних въездов, сильнее с севера и юга.",
       "duration_s": 600,
       "entry_rates_veh_h": {
         "N1": 900, "N2": 900, "N3": 900,
@@ -725,15 +725,15 @@
         "E1": 300, "E2": 300, "E3": 300
       },
       "initial_queues": [
-        {"road": "I2-I5", "count": 28, "wait_s": 60},
-        {"road": "I8-I5", "count": 44, "wait_s": 60},
-        {"road": "I4-I5", "count": 23, "wait_s": 10},
-        {"road": "I6-I5", "count": 26, "wait_s": 10}
+        {"road": "I2-I5", "count": 62, "wait_s": 60},
+        {"road": "I8-I5", "count": 60, "wait_s": 60},
+        {"road": "I4-I5", "count": 49, "wait_s": 10},
+        {"road": "I6-I5", "count": 45, "wait_s": 10}
       ]
     },
     "D_EW": {
       "name": "Демо: очередь Восток–Запад",
-      "description": "I5: 73 машины на оси Восток–Запад ждут по 60 с, на оси Север–Юг — 49 машин по 10 с. Главные очереди занимают около 75 % дороги, поперечные — не меньше половины. I5 начинает с зелёного Восток–Запад. После пуска поток идёт со всех 12 въездов, сильнее с запада и востока.",
+      "description": "I5: 141 машина на оси Восток–Запад ждут по 60 с, на оси Север–Юг — 83 машины по 10 с. Главные очереди занимают около 75 % дороги, поперечные — не меньше половины. I5 начинает с зелёного Восток–Запад. После пуска поток идёт со всех 12 въездов, сильнее с запада и востока.",
       "duration_s": 600,
       "entry_rates_veh_h": {
         "N1": 300, "N2": 300, "N3": 300,
@@ -743,10 +743,10 @@
       },
       "initial_signal_axes": {"I5": "EW"},
       "initial_queues": [
-        {"road": "I4-I5", "count": 34, "wait_s": 60},
-        {"road": "I6-I5", "count": 39, "wait_s": 60},
-        {"road": "I2-I5", "count": 19, "wait_s": 10},
-        {"road": "I8-I5", "count": 30, "wait_s": 10}
+        {"road": "I4-I5", "count": 73, "wait_s": 60},
+        {"road": "I6-I5", "count": 68, "wait_s": 60},
+        {"road": "I2-I5", "count": 42, "wait_s": 10},
+        {"road": "I8-I5", "count": 41, "wait_s": 10}
       ]
     },
     "D_BLOCK": {
@@ -761,16 +761,16 @@
       },
       "initial_signal_axes": {"I8": "EW"},
       "initial_queues": [
-        {"road": "I2-I5", "count": 28, "wait_s": 60},
-        {"road": "I8-I5", "count": 44, "wait_s": 60},
-        {"road": "I4-I5", "count": 23, "wait_s": 10},
-        {"road": "I6-I5", "count": 26, "wait_s": 10},
-        {"road": "I5-I8", "count": 48, "wait_s": 60}
+        {"road": "I2-I5", "count": 62, "wait_s": 60},
+        {"road": "I8-I5", "count": 60, "wait_s": 60},
+        {"road": "I4-I5", "count": 49, "wait_s": 10},
+        {"road": "I6-I5", "count": 45, "wait_s": 10},
+        {"road": "I5-I8", "count": 66, "wait_s": 60}
       ]
     },
     "D_BALANCED": {
       "name": "Демо: равномерная нагрузка",
-      "description": "I5: по 60 машин на каждой оси, ожидание по 30 с. Каждая очередь занимает больше 60 % длины дороги. После пуска машины равномерно поступают со всех 12 внешних въездов. При одинаковой начальной нагрузке адаптивный расчёт даёт одинаковое зелёное обеим осям.",
+      "description": "I5: по 108 машин на каждой оси, ожидание по 30 с. Машины распределены по трём полосам с безопасными интервалами. После пуска машины равномерно поступают со всех 12 внешних въездов. При одинаковой начальной нагрузке адаптивный расчёт даёт одинаковое зелёное обеим осям.",
       "duration_s": 600,
       "entry_rates_veh_h": {
         "N1": 600, "N2": 600, "N3": 600,
@@ -779,10 +779,10 @@
         "E1": 600, "E2": 600, "E3": 600
       },
       "initial_queues": [
-        {"road": "I2-I5", "count": 24, "wait_s": 30},
-        {"road": "I8-I5", "count": 36, "wait_s": 30},
-        {"road": "I4-I5", "count": 28, "wait_s": 30},
-        {"road": "I6-I5", "count": 32, "wait_s": 30}
+        {"road": "I2-I5", "count": 54, "wait_s": 30},
+        {"road": "I8-I5", "count": 54, "wait_s": 30},
+        {"road": "I4-I5", "count": 54, "wait_s": 30},
+        {"road": "I6-I5", "count": 54, "wait_s": 30}
       ]
     },
     "S1": {

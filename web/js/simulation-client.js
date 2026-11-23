@@ -86,7 +86,7 @@
     $('refresh-runs').disabled = locked || !currentUser;
     $('simulation-status').textContent = connected ? STATUS[status] : 'Нет связи с сервером';
     const descriptions = {
-      fixed: 'Фиксированный режим · цикл по расписанию',
+      fixed: 'Фиксированный режим · повороты 15 с → прямо 30 с → повороты 15 с',
       adaptive: 'Адаптивный режим · зелёный по спросу и заполненности',
       coordinated: `Согласованный режим · зелёная волна ${$('green-wave-corridor').value.replaceAll('-', ' → ')}`
     };
@@ -144,6 +144,7 @@
           speed: road?.avg_speed_kmh ?? (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null)};
       }),
       vehicles: (live?.vehicles || []).map(v => ({id: String(v.id), roadId: v.road, junction: v.junction, emergency: v.emergency,
+        lane: v.lane, lanePosition: v.lane_position,
         emergencyKind: v.emergency_kind,
         priorityLane: v.priority_lane === true,
         yieldOffset: Number.isFinite(v.yield_offset) ? Math.min(1, Math.max(0, v.yield_offset)) : 0,

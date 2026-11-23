@@ -14,7 +14,7 @@ def model():
 
 
 def test_manual_waits_for_pedestrians_and_returns_through_clearance(model):
-    model.step(0.1)
+    model.step(19.1)
     assert model.pedestrians.crossing["I5-E"]
     model.controls.manual("I5", "EW", "admin")
     assert model.signal("I5")["ns"] == "yellow"
@@ -88,8 +88,8 @@ def test_corner_access_varies_and_avoids_closed_gates(model):
 def test_priority_prepares_passage_before_arrival_without_interrupting_pedestrians(model):
     from app.simulation.traffic_engine import _Vehicle
 
-    # Pedestrians are crossing I2 when an eastbound ambulance approaches.
-    model.step(0.1)
+    # Pedestrians cross during the straight phase when an ambulance approaches.
+    model.step(19.1)
     assert model.pedestrians.crossing["I2-E"]
     corridor = model.controls.start_corridor(["I1", "I2", "I5"], "dispatcher")
     approach = model.roads["I1-I2"]
@@ -107,7 +107,7 @@ def test_priority_prepares_passage_before_arrival_without_interrupting_pedestria
     assert model.signal("I2")["phase"] == "ALL_RED"
     assert model.pedestrians.crossing["I2-E"]
 
-    while "I2:E" not in model.transits and model.time < 30:
+    while "I2:E" not in model.transits and model.time < 50:
         model.step(0.1)
     assert model.transits["I2:E"].vehicle is ambulance
     assert model.transits["I2:E"].to_road == "I2-I5"

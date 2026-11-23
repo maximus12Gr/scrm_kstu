@@ -37,6 +37,8 @@ def test_map_loads_real_network_and_three_lamp_lights(live_page):
     assert page.locator(".traffic-turn").count() == 108
     assert page.locator(".pedestrian-signal").count() == 0
     assert page.locator(".crosswalk").count() == 36
+    assert page.locator("[data-lane-divider]").count() == 2 * len(network["roads"])
+    assert page.locator("[data-lane-arrow]").count() == 3 * 36
     assert page.locator(".zebra-stripe").count() > 36
     assert page.locator("#network .car").count() == 0
     assert page.locator("#network .pedestrian").count() == 0
@@ -89,7 +91,7 @@ def test_congestion_colors_match_saved_model_state(live_page):
         ratio = live["stopped"] / road["capacity_veh"]
         expected.append("#94a3b8" if live["status"] == "closed" else
                         "#219477" if ratio < .3 else "#e1ad35" if ratio <= .6 else "#dc6363")
-    actual = page.locator("#network line[stroke-width='24']").evaluate_all("els => els.map(e => e.getAttribute('stroke'))")
+    actual = page.locator("#network [data-road-halo]").evaluate_all("els => els.map(e => e.getAttribute('stroke'))")
     assert actual == expected
 
 
@@ -100,7 +102,7 @@ def test_actual_road_closure_is_gray(live_page):
     page.wait_for_function("document.getElementById('notifications').textContent.includes('I1 → I2')")
     network = page.request.get("/api/network").json()
     index = next(i for i, road in enumerate(network["roads"]) if road["code"] == "I1-I2")
-    assert page.locator("#network line[stroke-width='24']").nth(index).get_attribute("stroke") == "#94a3b8"
+    assert page.locator("#network [data-road-halo]").nth(index).get_attribute("stroke") == "#94a3b8"
     assert page.request.get("/api/simulation/state").json()["state"]["roads"]["I1-I2"]["status"] == "closed"
 
 
