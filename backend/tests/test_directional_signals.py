@@ -117,6 +117,13 @@ def test_existing_straight_route_changes_to_green_turn(engine, heading, incoming
     engine.on_road[incoming] = [car]
     assert engine._light_for("I5", heading, straight) == "red"
     engine.step(0.1)
+    assert car.lane_from == "straight"
+    assert not engine.junction_transits("I5")
+    engine.step(0.5)
+    lane_position = engine._lane_state(car, road)["lane_position"]
+    assert 0 < lane_position < 2 and lane_position != 1
+    assert not engine.junction_transits("I5")
+    engine.step(1.5)
     [transit] = engine.junction_transits("I5")
     assert transit.vehicle is car
     assert transit.to_road in turns
@@ -131,7 +138,7 @@ def test_green_turn_with_space_wins_over_other_green_but_full_turn(engine):
     road = engine.roads["I2-I5"]
     car = _Vehicle(1, road.id, pos=road.length - 0.5, v=10, next_road="I5-I8")
     engine.on_road[road.id] = [car]
-    engine.step(0.1)
+    engine.step(2)
     assert [t.to_road for t in engine.junction_transits("I5")] == ["I5-I4"]
 
 
@@ -176,3 +183,34 @@ def test_turn_choice_avoids_an_occupied_pedestrian_crossing(engine):
     road = engine.roads["I2-I5"]
     engine.pedestrians.crossing["I5-E"] = [object()]
     assert engine._choose_next(road, green_only=True) == "I5-I4"
+
+
+def test_three_lanes_let_turning_cars_pass_a_red_straight_lane(engine):
+    congest_south(engine)
+    engine._plan_adaptive_signals("I5", engine._signal_clocks["I5"])
+    road = engine.roads["I2-I5"]
+    destinations = ("I5-I6", "I5-I8", "I5-I4")
+    cars = [
+        _Vehicle(i, road.id, pos=road.length - 0.5, v=10, next_road=destination)
+        for i, destination in enumerate(destinations, start=1)
+    ]
+    engine.on_road[road.id] = cars.copy()
+    engine.step(0.1)
+    assert [car.lane for car in cars] == ["left", "straight", "right"]
+    assert engine.on_road[road.id] == [cars[1]]
+    assert cars[1].next_road == destinations[1]  # No safe space to change lane.
+    assert {t.to_road for t in engine.junction_transits("I5")} == {destinations[0], destinations[2]}
+
+
+def test_opposing_turns_can_enter_different_lanes_of_the_same_road(engine):
+    destination = "I5-I4"
+    for index, approach in enumerate(("I2-I5", "I8-I5"), start=1):
+        road = engine.roads[approach]
+        engine.on_road[approach] = [
+            _Vehicle(index, road.id, pos=road.length - 0.5, v=10, next_road=destination)
+        ]
+    engine.step(0.1)
+    transits = engine.junction_transits("I5")
+    assert {transit.vehicle.lane for transit in transits} == {"left", "right"}
+    assert all(transit.to_road == destination for transit in transits)
+    assert not engine._junction_free("I5", "S", "I5-I8")

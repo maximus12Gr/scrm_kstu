@@ -57,8 +57,15 @@ def health():
 
 # Веб-интерфейс (карта Досалы): http://localhost:8000/
 # Подключается последним, чтобы не перекрывать /api, /ws и /docs.
+class RevalidatedStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return response
+
+
 if settings.web_dir.is_dir():
     reports = settings.web_dir.parent / "docs" / "experiments"
     if reports.is_dir():
         app.mount("/reports", StaticFiles(directory=reports), name="reports")
-    app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+    app.mount("/", RevalidatedStaticFiles(directory=settings.web_dir, html=True), name="web")

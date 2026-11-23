@@ -56,6 +56,7 @@
       signals: element('g', {class: 'traffic-scene-signals', 'pointer-events': 'none', 'aria-label': 'Сигналы светофоров'})
     };
     const crosswalks = new Map(), trafficLights = new Map(), people = new Map();
+    const waitingBadges = new Map(), visibleWaiting = 6;
     let destroyed = false;
 
     function crosswalkGeometry(intersection, side) {
@@ -217,7 +218,7 @@
         crossing.group.setAttribute('data-crossing', state?.crossing ?? 0);
       }
 
-      const seen = new Set(), waitingGroups = new Map();
+      const seen = new Set(), waitingGroups = new Map(), overflowGroups = new Map();
       for (const pedestrian of snapshot.pedestrians || []) {
         const crossing = crosswalks.get(pedestrian.crosswalk_id)
           || ensureCrosswalk(pedestrian.crosswalk_id, pedestrian.intersection, pedestrian.side);
@@ -235,8 +236,16 @@
           const key = `${pedestrian.crosswalk_id}:${direction}`;
           const index = waitingGroups.get(key) || 0;
           waitingGroups.set(key, index + 1);
-          across = -direction * (curb + 5 + Math.floor(index / 3) * 10);
-          along = (index % 3 - 1) * 9;
+          if (index >= visibleWaiting) {
+            overflowGroups.set(key, {crossing, direction, count: index + 1 - visibleWaiting});
+            continue;
+          }
+          // A bounded two-column waiting area, entirely outside both road arms.
+          across = -direction * (curb + 7 + (index % 2) * 7);
+          const outward = crossing.side === 'N' || crossing.side === 'W' ? -1 : 1;
+          // Adjacent crossings use separate areas of their shared corner.
+          along = outward * (crossing.horizontal ? 22 + Math.floor(index / 2) * 10
+            : 22 + Math.floor(index / 2) * 8);
         }
         const x = crossing.x + (crossing.horizontal ? across : along);
         const y = crossing.y + (crossing.horizontal ? along : across);
@@ -258,6 +267,25 @@
         seen.add(id);
       }
       for (const [id, person] of people) if (!seen.has(id)) { person.group.remove(); people.delete(id); }
+      for (const [key, {crossing, direction, count}] of overflowGroups) {
+        let badge = waitingBadges.get(key);
+        if (!badge) {
+          badge = element('text', {class: 'pedestrian-overflow', 'text-anchor': 'middle',
+            'font-size': 7, 'font-weight': 700, fill: '#18364b', stroke: '#f8fbfa',
+            'stroke-width': 2, 'paint-order': 'stroke'});
+          layers.pedestrians.append(badge);
+          waitingBadges.set(key, badge);
+        }
+        const across = -direction * (curb + 10.5);
+        const along = (crossing.side === 'N' || crossing.side === 'W' ? -1 : 1) * 54;
+        badge.setAttribute('x', crossing.x + (crossing.horizontal ? across : along));
+        badge.setAttribute('y', crossing.y + (crossing.horizontal ? along : across));
+        badge.setAttribute('aria-label', `Ещё ${count} пешеходов ожидают перехода`);
+        badge.textContent = `+${count}`;
+      }
+      for (const [key, badge] of waitingBadges) if (!overflowGroups.has(key)) {
+        badge.remove(); waitingBadges.delete(key);
+      }
     }
 
     for (const node of intersections) {
@@ -272,7 +300,7 @@
       if (destroyed) return;
       destroyed = true;
       Object.values(layers).forEach(layer => layer.remove());
-      crosswalks.clear(); trafficLights.clear(); people.clear();
+      crosswalks.clear(); trafficLights.clear(); people.clear(); waitingBadges.clear();
     }};
   }
 

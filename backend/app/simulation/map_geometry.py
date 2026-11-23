@@ -4,7 +4,8 @@ import math
 
 # Match the network projection in simulation-client.js and stop lines in app.js.
 MAP_WIDTH, MAP_HEIGHT = 960, 880
-MAP_STOP_LINE, MAP_LANE_OFFSET, MAP_PRIORITY_OFFSET, MAP_YIELD_SPACE = 60, 10, 3, 6
+MAP_STOP_LINE, MAP_LANE_WIDTH, MAP_PRIORITY_OFFSET, MAP_YIELD_SPACE = 60, 12, 3, 2
+MAP_VEHICLE_LENGTH, MAP_VEHICLE_GAP = 10, 2
 
 
 def road_scales(network: dict) -> dict[str, float]:

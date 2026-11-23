@@ -67,7 +67,7 @@ def choose_next_road(incoming_road, outgoing_roads, rng, boundary_sides=None):
 
     probabilities = incoming_road.get(
         "turn_probabilities",
-        {"straight": 0.70, "right": 0.15, "left": 0.15},
+        {"straight": 0.4, "right": 0.3, "left": 0.3},
     )
     movement_names = {
         "STRAIGHT": "straight",

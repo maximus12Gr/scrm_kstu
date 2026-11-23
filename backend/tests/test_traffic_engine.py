@@ -7,7 +7,7 @@ import pytest
 
 from app.config import settings
 from app.simulation import create_engine
-from app.simulation.traffic_engine import GAP_M, TrafficEngine, _Vehicle
+from app.simulation.traffic_engine import GAP_M, LANES, TrafficEngine, _Vehicle
 
 
 @pytest.fixture
@@ -24,18 +24,11 @@ def empty_engine(network, scenario="S1"):
 
 def set_engine_time(engine, time_s):
     engine.time = time_s
-    elapsed = time_s % engine.cycle
-    durations = (engine.green, engine.yellow, engine.all_red) * 2
-    phase = 0
-    while phase < len(durations) - 1 and elapsed >= durations[phase] - 1e-9:
-        elapsed -= durations[phase]
-        phase += 1
     for clock in engine._signal_clocks.values():
-        clock.phase = phase
-        clock.elapsed = elapsed
+        engine._set_clock_cycle_position(clock, time_s % engine.cycle)
 
 
-@pytest.mark.parametrize("time_s", [41, 44, 45, 86, 89])
+@pytest.mark.parametrize("time_s", [0, 15, 18, 49, 52, 53, 68, 71, 72, 91, 143])
 def test_car_cannot_cross_on_yellow_or_red(network, time_s):
     engine = empty_engine(network)
     set_engine_time(engine, time_s)
@@ -50,7 +43,7 @@ def test_car_cannot_cross_on_yellow_or_red(network, time_s):
 
 def test_car_enters_junction_on_green_then_exits_after_clearance_time(network):
     engine = empty_engine(network)
-    engine.time = 10
+    set_engine_time(engine, 25)
     road = engine.roads["N1-I1"]
     car = _Vehicle(1, road.id, pos=road.length - 1, v=10, next_road="I1-I4")
     engine.on_road[road.id] = [car]
@@ -75,7 +68,7 @@ def test_car_enters_junction_on_green_then_exits_after_clearance_time(network):
 
 def test_full_destination_blocks_intersection_even_if_entrance_is_clear(network):
     engine = empty_engine(network)
-    engine.time = 10
+    set_engine_time(engine, 25)
     destination = engine.roads["I1-I4"]
     destination.capacity = 1
     engine.on_road[destination.id] = [_Vehicle(2, destination.id, pos=100)]
@@ -90,7 +83,7 @@ def test_full_destination_blocks_intersection_even_if_entrance_is_clear(network)
 
 def test_simultaneous_turns_reserve_destination_capacity(network):
     engine = empty_engine(network)
-    engine.time = 10
+    set_engine_time(engine, 10)
     destination = "I1-I2"
     engine.roads[destination].capacity = 1
     for number, road_id in enumerate(("N1-I1", "I4-I1"), 1):
@@ -108,7 +101,7 @@ def test_simultaneous_turns_reserve_destination_capacity(network):
 
 def test_car_already_near_stop_line_never_moves_backwards_when_merge_is_blocked(network):
     engine = empty_engine(network)
-    engine.time = 10
+    set_engine_time(engine, 25)
     road = engine.roads["N1-I1"]
     car = _Vehicle(1, road.id, pos=road.length - 0.1, v=10, next_road="I1-I4")
     engine.on_road[road.id] = [car]
@@ -127,7 +120,9 @@ def test_following_gap_capacity_and_vehicle_conservation_during_rush_hour(networ
             assert len(cars) <= engine.roads[road_id].capacity
             assert all(0 <= car.pos < engine.roads[road_id].length for car in cars)
             assert all(car.v <= engine.roads[road_id].vmax + 1e-8 for car in cars)
-            assert all(front.pos - rear.pos >= GAP_M - 1e-8 for front, rear in zip(cars, cars[1:]))
+            for lane in LANES:
+                following = [car for car in cars if lane in engine._occupied_lanes(car, engine.roads[road_id])]
+                assert all(front.pos - rear.pos >= GAP_M - 1e-8 for front, rear in zip(following, following[1:]))
         assert engine.total_arrivals == (
             len(engine._vehicles()) + engine.completed + sum(len(queue) for queue in engine._arrivals.values())
         )
@@ -279,7 +274,7 @@ def test_spillback_reduces_green_without_violating_minimum(network):
 def test_opposing_straight_flows_cross_together_but_not_the_cross_axis(network):
     """Встречные потоки одной оси едут одновременно; поперечная ось ждёт."""
     engine = empty_engine(network)
-    engine.time = 10
+    set_engine_time(engine, 25)
     cars = {
         "N1-I1": _Vehicle(1, "N1-I1", next_road="I1-I4"),   # на юг, прямо
         "I4-I1": _Vehicle(2, "I4-I1", next_road="I1-N1"),   # на север, прямо
@@ -288,7 +283,7 @@ def test_opposing_straight_flows_cross_together_but_not_the_cross_axis(network):
         car.pos, car.v = engine.roads[road_id].length - 0.6, 10
         engine.on_road[road_id] = [car]
     clock = engine._signal_clocks["I1"]
-    clock.phase, clock.elapsed = 0, 0.0  # зелёный Север–Юг
+    clock.phase, clock.elapsed = 3, 0.0  # прямо Север–Юг
     engine.step(0.1)
     assert sorted(t.vehicle.id for t in engine.junction_transits("I1")) == [1, 2]
     assert not engine._junction_free("I1", "E", "I1-I2")  # поперечный поток ждёт

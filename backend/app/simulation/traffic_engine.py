@@ -1,8 +1,8 @@
-"""Детерминированная модель движения по одной полосе для первого этапа проекта.
+"""Детерминированная модель движения по трём полосам в каждом направлении.
 
 Машины ускоряются до ограничений дороги и оставляют место перед въездом на
-следующую дорогу. Перекрёсток пропускает по одной машине с каждого подхода за
-время проезда: встречные потоки одной оси едут одновременно, а
+следующую дорогу. Перекрёсток пропускает машины с разных полос, если
+их траектории совместимы. Встречные потоки одной оси могут ехать одновременно, а
 поперечная ось ждёт, пока перекрёсток освободится. Повороты и пешеходные
 переходы уступают движениям, которые уже происходят. Реальное время зависит от менеджера, это за пределами
 этой модели.
@@ -17,7 +17,8 @@ from app.simulation.pedestrians import PedestrianModel
 from app.simulation.green_wave import resolve_green_wave
 from app.simulation.controls import TrafficControls
 from app.simulation.map_geometry import (
-    MAP_STOP_LINE, MAP_LANE_OFFSET, MAP_PRIORITY_OFFSET, MAP_YIELD_SPACE, road_scales, straight_length,
+    MAP_STOP_LINE, MAP_LANE_WIDTH, MAP_PRIORITY_OFFSET, MAP_YIELD_SPACE, road_scales, straight_length,
+    MAP_VEHICLE_LENGTH, MAP_VEHICLE_GAP,
 )
 
 GAP_M = 7.0  # Car length plus the minimum following distance.
@@ -27,6 +28,7 @@ STOP_LINE_M = 0.5
 MAX_STEP_S = 0.1
 DETECTOR_M = 40.0  # Adaptive mode: detector zone before the stop line.
 ROUTE_DECISION_M = 30.0
+LANE_CHANGE_S = 1.0
 YIELD_AHEAD_M = 75.0
 YIELD_BEHIND_M = 15.0
 YIELD_SPEED_M_S = 5 / 3.6
@@ -34,6 +36,9 @@ YIELD_SPEED_M_S = 5 / 3.6
 RIGHT = {"N": "E", "E": "S", "S": "W", "W": "N"}
 LEFT = {value: key for key, value in RIGHT.items()}
 AXES = {"NS": ("N", "S"), "EW": ("E", "W")}
+LANES = ("left", "straight", "right")
+FIXED_MOVEMENTS = (("left", "right"), ("straight",), ("left", "right"))
+FIXED_GREEN_SECONDS = (15.0, 30.0, 15.0)
 
 
 @dataclass
@@ -52,6 +57,7 @@ class _Road:
     x1: float
     y1: float
     turns: dict = field(default_factory=dict)
+    gap: float = GAP_M
 
 
 @dataclass
@@ -66,6 +72,9 @@ class _Vehicle:
     stopped_since: float | None = None
     wait_s: float = 0.0
     next_road: str | None = None
+    lane: str | None = None
+    lane_from: str | None = None
+    lane_change_s: float = 0.0
     emergency_route: tuple[str, ...] = ()
     emergency_leg: int = 0
     emergency: bool = False
@@ -146,6 +155,8 @@ class TrafficEngine:
         self.yellow = float(sig["yellow_s"])
         self.all_red = float(sig["all_red_s"])
         self.cycle = 2 * (self.green + self.yellow + self.all_red)
+        if mode == "fixed":
+            self.cycle = 2 * (sum(FIXED_GREEN_SECONDS) + 3 * (self.yellow + self.all_red))
         self.min_green_s = float(sig.get("min_green_s", 15))
         self.max_green_s = float(sig.get("max_green_s", 60))
         if not 0 < self.min_green_s <= self.max_green_s:
@@ -174,6 +185,9 @@ class TrafficEngine:
                 turns=data.get("turn_probabilities", self.turns),
             )
         self.map_road_scale = road_scales(network)
+        for road in self.roads.values():
+            road.gap = max(GAP_M, (MAP_VEHICLE_LENGTH + MAP_VEHICLE_GAP) / self.map_road_scale[road.id])
+            road.capacity = min(road.capacity, 3 * int(road.length / road.gap))
         self.out: dict[str, dict[str, str]] = {node: {} for node in self.intersections}
         for road in self.roads.values():
             if road.frm in self.out:
@@ -188,6 +202,7 @@ class TrafficEngine:
         })
         self._arrival_rng = {gate: random.Random(f"{seed}:arrivals:{gate}") for gate in self.entries}
         self._arrivals = {gate: deque() for gate in self.entries}
+        self._entry_turns: dict[str, str | None] = {}
         self._next_arrival = {
             gate: self._arrival_rng[gate].expovariate(self.rates[gate] / 3600.0)
             if self.rates.get(gate, 0) > 0 else math.inf
@@ -209,7 +224,7 @@ class TrafficEngine:
         for intersection, axis in self.sc.get("initial_signal_axes", {}).items():
             if mode == "coordinated" and intersection in self.green_wave["intersections"]:
                 continue
-            self._signal_clocks[intersection].phase = 0 if axis == "NS" else 3
+            self._signal_clocks[intersection].phase = 0 if axis == "NS" else (9 if mode == "fixed" else 3)
             self._signal_clocks[intersection].elapsed = 0.0
         if mode == "adaptive":
             for intersection, clock in self._signal_clocks.items():
@@ -272,19 +287,36 @@ class TrafficEngine:
         for initial in self.sc.get("initial_queues", []):
             road = self.roads[initial["road"]]
             count, wait = initial["count"], float(initial.get("wait_s", 0))
-            if count > min(road.capacity, int(road.length // GAP_M)):
+            lane_capacity = int(road.length / road.gap)
+            if count > min(road.capacity, len(LANES) * lane_capacity):
                 raise ValueError(f"Начальная очередь не помещается на дороге {road.id}")
-            for index in range(count):
+            lane_counts = dict.fromkeys(LANES, 0)
+            options = [
+                (lane, self.out.get(road.to, {}).get(heading))
+                for lane, heading in (("straight", road.heading), ("right", RIGHT[road.heading]),
+                                      ("left", LEFT[road.heading]))
+            ]
+            options = [(lane, target) for lane, target in options
+                       if target and self.roads[target].status != "closed" and road.turns.get(lane, 0) > 0]
+            for _ in range(count):
+                available = [(lane, target) for lane, target in options if lane_counts[lane] < lane_capacity]
+                if not available:
+                    raise ValueError(f"Начальная очередь не помещается на доступных полосах дороги {road.id}")
+                lane, next_road = self.rng.choices(available, weights=[road.turns[lane] for lane, _ in available])[0]
+                index = lane_counts[lane]
+                lane_counts[lane] += 1
                 self.on_road[road.id].append(_Vehicle(
-                    self._next_id, road.id, pos=road.length - STOP_LINE_M - index * GAP_M,
+                    self._next_id, road.id, pos=road.length - STOP_LINE_M - index * road.gap,
                     entered_at=-wait, stopped=True, stopped_since=-wait, wait_s=wait,
-                    stops=1, next_road=self.out.get(road.to, {}).get(road.heading),
+                    stops=1, next_road=next_road, lane=lane,
                 ))
                 self._next_id += 1
                 self.total_arrivals += 1
 
     def _set_clock_cycle_position(self, clock: _SignalClock, position: float) -> None:
-        durations = (self.green, self.yellow, self.all_red) * 2
+        durations = (tuple(value for green in FIXED_GREEN_SECONDS
+                           for value in (green, self.yellow, self.all_red)) * 2
+                     if self.mode == "fixed" else (self.green, self.yellow, self.all_red) * 2)
         phase = 0
         elapsed = position
         for index, duration in enumerate(durations):
@@ -297,6 +329,22 @@ class TrafficEngine:
 
     def _phase_signal(self, intersection: str) -> dict:
         clock = self._signal_clocks[intersection]
+        if self.mode == "fixed":
+            axis = "NS" if clock.phase < 9 else "EW"
+            group = (clock.phase % 9) // 3
+            color = ("green", "yellow", "red")[clock.phase % 3]
+            ns, ew = (color, "red") if axis == "NS" else ("red", color)
+            base = {
+                "phase": axis if color != "red" else "ALL_RED", "ns": ns, "ew": ew,
+                "mode": self.mode, "lights": {"NS": ns, "EW": ew},
+                "remaining_s": round(max(0.0, self._phase_duration(clock) - clock.elapsed), 6),
+                "green_s": FIXED_GREEN_SECONDS[group],
+                "ns_green_s": sum(FIXED_GREEN_SECONDS), "ew_green_s": sum(FIXED_GREEN_SECONDS),
+                "movement_phase": "straight" if group == 1 else "turns",
+                "pedestrian_hold": group != 1 or color != "green",
+                "cycle_s": self.cycle,
+            }
+            return self.controls.phase(intersection, base) if self.controls.overrides else base
         phase = clock.phase
         if phase in (0, 3):
             light, duration = "green", clock.green_s
@@ -335,6 +383,9 @@ class TrafficEngine:
                 elif self.mode == "adaptive":
                     color, remaining = self._movement_signal(intersection, heading, turn)
                     green = clock.movement_green_s[heading][turn]
+                elif self.mode == "fixed":
+                    color, remaining = self._fixed_movement_signal(intersection, heading, turn)
+                    green = 30.0 if turn == "straight" else 15.0
                 else:
                     color = signal["ns"] if heading in AXES["NS"] else signal["ew"]
                     remaining = signal["remaining_s"] if color != "red" else 0.0
@@ -359,6 +410,8 @@ class TrafficEngine:
         return axes + controls
 
     def _phase_duration(self, clock: _SignalClock) -> float:
+        if self.mode == "fixed":
+            return (FIXED_GREEN_SECONDS[(clock.phase % 9) // 3], self.yellow, self.all_red)[clock.phase % 3]
         if clock.phase in (0, 3):
             return clock.green_s
         return self.yellow if clock.phase in (1, 4) else self.all_red
@@ -398,6 +451,8 @@ class TrafficEngine:
         return self.min_green_s + (self.max_green_s - self.min_green_s) * share
 
     def _green_duration(self, intersection: str, axis: str) -> float:
+        if self.mode == "fixed":
+            return sum(FIXED_GREEN_SECONDS)
         if self.mode in ("fixed", "coordinated"):
             return self.green
         duration = self._base_green_duration(intersection, axis)
@@ -410,6 +465,9 @@ class TrafficEngine:
         return round(min(self.max_green_s, max(self.min_green_s, duration)), 1)
 
     def _transition_signal(self, intersection: str, clock: _SignalClock) -> None:
+        if self.mode == "fixed":
+            clock.phase = (clock.phase + 1) % 18
+            return
         clock.phase = (clock.phase + 1) % 6
         if clock.phase in (0, 3):
             axis = "NS" if clock.phase == 0 else "EW"
@@ -439,10 +497,11 @@ class TrafficEngine:
                 clock.elapsed = max(0.0, clock.elapsed - self._phase_duration(clock))
                 self._transition_signal(intersection, clock)
 
-    def _approaching(self, intersection: str, axis: str) -> int:
-        """Машины в зоне детектора перед стоп-линией (стоят или подъезжают)."""
-        return sum(
-            1 for road in self.roads.values() if road.to == intersection and road.heading in AXES[axis]
+    def _has_green_demand(self, intersection: str, axis: str, clock: _SignalClock) -> bool:
+        """Очередь в полосе с красной стрелкой не продлевает зелёный соседних полос."""
+        return any(
+            clock.movement_green_s[road.heading][self._turn(road.heading, vehicle.next_road)] > clock.elapsed
+            for road in self.roads.values() if road.to == intersection and road.heading in AXES[axis]
             for vehicle in self.on_road[road.id] if road.length - vehicle.pos <= DETECTOR_M
         )
 
@@ -459,7 +518,7 @@ class TrafficEngine:
         other = "EW" if axis == "NS" else "NS"
         durations = [value for heading in AXES[axis] for value in clock.movement_green_s[heading].values()]
         all_ended = all(value + self.yellow <= clock.elapsed + 1e-9 for value in durations)
-        idle = self._approaching(intersection, axis) == 0 and self._direction_metrics(intersection, other)[0] > 0
+        idle = not self._has_green_demand(intersection, axis, clock) and self._direction_metrics(intersection, other)[0] > 0
         if not (all_ended or idle):
             return
         for heading in AXES[axis]:
@@ -496,9 +555,20 @@ class TrafficEngine:
                         clock.elapsed = 0.0
                         self._transition_signal(intersection, clock)
 
+    def _fixed_movement_signal(self, intersection: str, heading: str, turn: str) -> tuple[str, float]:
+        clock = self._signal_clocks[intersection]
+        axis = "NS" if clock.phase < 9 else "EW"
+        group = (clock.phase % 9) // 3
+        if heading not in AXES[axis] or turn not in FIXED_MOVEMENTS[group] or clock.phase % 3 == 2:
+            return "red", 0.0
+        color = "green" if clock.phase % 3 == 0 else "yellow"
+        return color, round(max(0.0, self._phase_duration(clock) - clock.elapsed), 6)
+
     def _light_for(self, intersection: str, heading: str, next_road: str | None = None) -> str:
         if intersection in self.controls.overrides:
             return self.controls.movement(intersection, heading, next_road)
+        if self.mode == "fixed":
+            return self._fixed_movement_signal(intersection, heading, self._turn(heading, next_road))[0]
         if self.mode == "adaptive":
             outgoing = self.roads[next_road].heading if next_road else heading
             turn = "straight" if outgoing == heading else "right" if outgoing == RIGHT[heading] else "left"
@@ -519,12 +589,13 @@ class TrafficEngine:
         return (
             self._light_for(road.to, road.heading, road_id) == "green"
             and self._outgoing_occupancy(road_id) <= 0.8
-            and self._has_space(road_id)
+            and self._has_space(road_id, lane=self._turn(road.heading, road_id))
             and not (self.roads[road_id].heading != road.heading
                      and self.pedestrians.blocks_turn(road.to, self.roads[road_id].heading))
         )
 
-    def _choose_next(self, road: _Road, *, green_only: bool = False) -> str | None:
+    def _choose_next(self, road: _Road, *, green_only: bool = False,
+                     vehicle: _Vehicle | None = None, prefer_green: bool = True) -> str | None:
         options = self.out.get(road.to, {})
         choices = []
         for turn, heading in (("straight", road.heading), ("right", RIGHT[road.heading]), ("left", LEFT[road.heading])):
@@ -532,8 +603,12 @@ class TrafficEngine:
             weight = float(road.turns.get(turn, 0))
             if road_id is not None and self.roads[road_id].status != "closed" and weight > 0:
                 choices.append((road_id, weight))
-        if self.mode == "adaptive":
-            preferred = [(road_id, weight) for road_id, weight in choices if self._movement_available(road, road_id)]
+        if self.mode == "adaptive" and prefer_green:
+            preferred = [
+                (road_id, weight) for road_id, weight in choices
+                if self._movement_available(road, road_id)
+                and (vehicle is None or self._safe_lane_change(road, vehicle, self._turn(road.heading, road_id)))
+            ]
             if preferred or green_only:
                 choices = preferred
         if not choices:
@@ -546,42 +621,98 @@ class TrafficEngine:
         return choices[-1][0]
 
     @staticmethod
-    def transit_key(intersection: str, heading: str) -> str:
-        """Проезд через перекрёсток занимает один подход, а не весь перекрёсток."""
-        return f"{intersection}:{heading}"
+    def transit_key(intersection: str, heading: str, turn: str = "straight") -> str:
+        prefix = f"{intersection}:{heading}"
+        return prefix if turn == "straight" else f"{prefix}:{turn}"
 
     def _turn(self, heading: str, next_road: str | None) -> str:
         outgoing = self.roads[next_road].heading if next_road else heading
         return "straight" if outgoing == heading else "right" if outgoing == RIGHT[heading] else "left"
 
     def _junction_free(self, intersection: str, heading: str, next_road: str | None) -> bool:
-        if self.transit_key(intersection, heading) in self.transits:
-            return False
         axis, turn = _axis(heading), self._turn(heading, next_road)
+        if self.transit_key(intersection, heading, turn) in self.transits:
+            return False
         for transit in self.transits.values():
             if transit.intersection != intersection:
                 continue
             other_heading = self.roads[transit.from_road].heading
+            if other_heading == heading:
+                continue  # Dedicated lanes on the same approach fan out.
             # Поперечный поток не въезжает, пока на перекрёстке есть машина другой оси.
             if _axis(other_heading) != axis:
                 return False
-            # Левый поворот и встречное движение пересекаются: едут по очереди.
+            # Левый поворот пересекает встречную прямую. Встречный правый
+            # поворот можно выполнить одновременно: он выходит в крайнюю полосу.
             other_turn = self._turn(other_heading, transit.to_road)
-            if (turn == "left") != (other_turn == "left"):
+            if {turn, other_turn} == {"left", "straight"}:
                 return False
         return True
 
     def junction_transits(self, intersection: str) -> list[_Transit]:
         return [transit for transit in self.transits.values() if transit.intersection == intersection]
 
-    def _has_space(self, road_id: str, position: float = 0.0) -> bool:
+    def _lane(self, vehicle: _Vehicle, road: _Road) -> str:
+        return vehicle.lane or self._turn(road.heading, vehicle.next_road)
+
+    def _occupied_lanes(self, vehicle: _Vehicle, road: _Road) -> tuple[str, ...]:
+        lane = self._lane(vehicle, road)
+        if vehicle.lane_from is None:
+            return (lane,)
+        start, end = sorted((LANES.index(vehicle.lane_from), LANES.index(lane)))
+        return LANES[start:end + 1]
+
+    def _safe_lane_change(self, road: _Road, vehicle: _Vehicle, lane: str) -> bool:
+        current = self._lane(vehicle, road)
+        if lane == current:
+            return True
+        start, end = sorted((LANES.index(current), LANES.index(lane)))
+        crossed = set(LANES[start:end + 1]) - {current}
+        if vehicle.pos < road.gap and any(
+            transit.to_road == road.id and not transit.vehicle.emergency
+            and self._lane(transit.vehicle, self.roads[transit.from_road]) in crossed
+            for transit in self.transits.values()
+        ):
+            return False
+        return all(
+            other is vehicle or abs(other.pos - vehicle.pos) >= road.gap - 1e-9
+            or crossed.isdisjoint(self._occupied_lanes(other, road))
+            for other in self.on_road[road.id]
+        )
+
+    def _prepare_lane(self, road: _Road, vehicle: _Vehicle, dt: float) -> None:
+        if vehicle.lane_from is not None:
+            vehicle.lane_change_s += dt
+            if vehicle.lane_change_s >= LANE_CHANGE_S - 1e-9:
+                vehicle.lane_from = None
+            return
+        if road.kind == "exit":
+            return
+        if vehicle.next_road is None or self.roads[vehicle.next_road].status == "closed":
+            vehicle.next_road = self._choose_next(road, prefer_green=False)
+        if vehicle.lane is None:
+            vehicle.lane = self._turn(road.heading, vehicle.next_road)
+        if (self.mode == "adaptive" and vehicle.pos >= road.length - ROUTE_DECISION_M
+                and not self.junction_transits(road.to)
+                and (vehicle.next_road is None or not self._movement_available(road, vehicle.next_road))):
+            alternative = self._choose_next(road, green_only=True, vehicle=vehicle)
+            if alternative is not None:
+                vehicle.next_road = alternative
+        desired = self._turn(road.heading, vehicle.next_road)
+        if desired != vehicle.lane and self._safe_lane_change(road, vehicle, desired):
+            vehicle.lane_from, vehicle.lane = vehicle.lane, desired
+            vehicle.lane_change_s = 0.0
+
+    def _has_space(self, road_id: str, position: float = 0.0, *, lane: str = "straight") -> bool:
         road = self.roads[road_id]
         queue = self.on_road[road_id]
-        reserved = any(transit.to_road == road_id and not transit.vehicle.emergency
-                       for transit in self.transits.values())
+        reserved = [transit for transit in self.transits.values()
+                    if transit.to_road == road_id and not transit.vehicle.emergency]
         return (
-            road.status != "closed" and not reserved and len(queue) < road.capacity
-            and (not queue or min(vehicle.pos for vehicle in queue) - position >= GAP_M - 1e-9)
+            road.status != "closed" and len(queue) + len(reserved) < road.capacity
+            and all(lane != self._lane(transit.vehicle, self.roads[transit.from_road]) for transit in reserved)
+            and all(vehicle.pos - position >= road.gap - 1e-9 or lane not in self._occupied_lanes(vehicle, road)
+                    for vehicle in queue)
         )
 
     def _spawn(self) -> None:
@@ -593,10 +724,19 @@ class TrafficEngine:
                 self._arrivals[gate].append(self._next_arrival[gate])
                 self.total_arrivals += 1
                 self._next_arrival[gate] += self._arrival_rng[gate].expovariate(rate)
-            if self._arrivals[gate] and self._has_space(road_id):
+            if not self._arrivals[gate]:
+                continue
+            road = self.roads[road_id]
+            if gate not in self._entry_turns:
+                self._entry_turns[gate] = self._choose_next(road, prefer_green=False)
+            next_road = self._entry_turns[gate]
+            lane = self._turn(road.heading, next_road)
+            if self._has_space(road_id, lane=lane):
                 vehicle = _Vehicle(
                     id=self._next_id, road=road_id, entered_at=self._arrivals[gate].popleft(),
+                    next_road=next_road, lane=lane,
                 )
+                del self._entry_turns[gate]
                 self._next_id += 1
                 self.on_road[road_id].append(vehicle)
 
@@ -660,7 +800,8 @@ class TrafficEngine:
 
     def _begin_transit(self, vehicle: _Vehicle, road: _Road, outgoing: str, dt: float) -> None:
         destination = self.roads[outgoing]
-        offset = MAP_PRIORITY_OFFSET if vehicle.emergency else MAP_LANE_OFFSET + MAP_YIELD_SPACE * vehicle.yield_offset
+        lane_offset = (LANES.index(self._lane(vehicle, road)) + 0.5) * MAP_LANE_WIDTH
+        offset = MAP_PRIORITY_OFFSET if vehicle.emergency else lane_offset + MAP_YIELD_SPACE * vehicle.yield_offset
         before, after = self.map_road_scale[road.id], self.map_road_scale[outgoing]
         if destination.heading == road.heading:
             length = straight_length(before, after)
@@ -672,7 +813,8 @@ class TrafficEngine:
         cruise_speed = min(incoming_limit, outgoing_limit)
         vehicle.pos = road.length
         vehicle.next_road = None
-        self.transits[self.transit_key(road.to, road.heading)] = _Transit(
+        turn = "straight" if vehicle.emergency else self._turn(road.heading, outgoing)
+        self.transits[self.transit_key(road.to, road.heading, turn)] = _Transit(
             vehicle, road.to, road.id, outgoing, round(self.time + dt, 9),
             length, min(vehicle.v, cruise_speed), cruise_speed,
         )
@@ -718,26 +860,23 @@ class TrafficEngine:
         for road_id, queue in initial.items():
             road = self.roads[road_id]
             vmax = road.vmax * (0.5 if road.status == "slow" else 1.0)
-            leader_pos = None
             for vehicle in queue:
-                limit = leader_pos - GAP_M if leader_pos is not None else None
-                next_road = None
+                self._prepare_lane(road, vehicle, dt)
+            leaders = {}
+            for vehicle in queue:
+                lanes = self._occupied_lanes(vehicle, road)
+                limit = min((leaders[lane] - road.gap for lane in lanes if lane in leaders), default=None)
+                lane = self._lane(vehicle, road)
+                next_road = vehicle.next_road
                 terminal = road.kind == "exit"
                 can_cross = terminal
                 if not terminal:
-                    if vehicle.next_road is None or self.roads[vehicle.next_road].status == "closed":
-                        vehicle.next_road = self._choose_next(road)
-                    if (self.mode == "adaptive" and not self.junction_transits(road.to)
-                            and vehicle.pos >= road.length - ROUTE_DECISION_M
-                            and (vehicle.next_road is None or not self._movement_available(road, vehicle.next_road))):
-                        alternative = self._choose_next(road, green_only=True)
-                        if alternative is not None:
-                            vehicle.next_road = alternative
-                    next_road = vehicle.next_road
                     can_cross = (
-                        self._light_for(road.to, road.heading, next_road) == "green"
+                        next_road is not None and vehicle.lane_from is None
+                        and lane == self._turn(road.heading, next_road)
+                        and self._light_for(road.to, road.heading, next_road) == "green"
                         and self._junction_free(road.to, road.heading, next_road)
-                        and next_road is not None and self._has_space(next_road)
+                        and self._has_space(next_road, lane=lane)
                         and not self.pedestrians.blocks_turn(road.to, RIGHT[RIGHT[road.heading]])
                         and not self.pedestrians.blocks_turn(road.to, self.roads[next_road].heading)
                     )
@@ -761,7 +900,7 @@ class TrafficEngine:
 
                 if position >= road.length and not terminal:
                     overflow = position - road.length
-                    if not can_cross or not self._has_space(next_road, overflow):
+                    if not can_cross or not self._has_space(next_road, overflow, lane=lane):
                         position = min(position, max(vehicle.pos, road.length - STOP_LINE_M))
                         speed = 0.0
 
@@ -769,7 +908,8 @@ class TrafficEngine:
                 vehicle.pos = position
                 self._update_vehicle_motion(vehicle, speed, dt)
 
-                leader_pos = vehicle.pos
+                for occupied in lanes:
+                    leaders[occupied] = vehicle.pos
                 if vehicle.pos >= road.length:
                     self.on_road[road_id].remove(vehicle)
                     if terminal:
@@ -837,6 +977,16 @@ class TrafficEngine:
                 + ([self.priority_vehicle] if self.priority_vehicle else [])
                 + [transit.vehicle for transit in self.transits.values()])
 
+    def _lane_state(self, vehicle: _Vehicle, road: _Road) -> dict:
+        lane = self._lane(vehicle, road)
+        target = LANES.index(lane)
+        position = target
+        if vehicle.lane_from is not None:
+            origin = LANES.index(vehicle.lane_from)
+            fraction = vehicle.lane_change_s / LANE_CHANGE_S
+            position = origin + (target - origin) * fraction
+        return {"lane": lane, "lane_position": round(position, 3)}
+
     def get_state(self) -> dict:
         vehicles = []
         for road_id, queue in self.on_road.items():
@@ -848,6 +998,7 @@ class TrafficEngine:
                 progress = min(vehicle.pos / road.length, 1.0)
                 vehicles.append({
                     "id": vehicle.id, "road": road_id, "pos_m": round(vehicle.pos, 2),
+                    **self._lane_state(vehicle, road),
                     **({"emergency": True, "priority_lane": True, "emergency_kind": vehicle.emergency_kind}
                        if vehicle.emergency else {}),
                     **({"yield_offset": round(vehicle.yield_offset, 3)} if vehicle.yield_offset else {}),
@@ -859,6 +1010,7 @@ class TrafficEngine:
             vehicle, road = transit.vehicle, self.roads[transit.from_road]
             vehicles.append({
                 "id": vehicle.id, "road": transit.from_road, "pos_m": road.length,
+                **self._lane_state(vehicle, road),
                 **({"emergency": True, "priority_lane": True, "emergency_kind": vehicle.emergency_kind}
                    if vehicle.emergency else {}),
                 **({"yield_offset": round(vehicle.yield_offset, 3)} if vehicle.yield_offset else {}),

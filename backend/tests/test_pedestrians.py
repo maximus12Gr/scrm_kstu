@@ -20,7 +20,11 @@ def isolated_engine(network, *, initial_waiting=0):
     network["pedestrian_defaults"] = {
         **network["pedestrian_defaults"], "initial_waiting": initial_waiting, "arrival_rate_ped_h": 0,
     }
-    return TrafficEngine(network, "S1", 42)
+    # Shared pedestrian conflict rules also apply to the coordinated axis plan.
+    engine = TrafficEngine(network, "S1", 42, "coordinated")
+    for clock in engine._signal_clocks.values():
+        engine._set_clock_cycle_position(clock, 0)
+    return engine
 
 
 def set_engine_time(engine, time_s):
