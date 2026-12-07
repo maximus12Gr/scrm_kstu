@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app import journal
 from app.auth import get_current_user, require_roles
 from app.db import get_db
 from app.models import Network, Role, User
@@ -76,4 +77,8 @@ async def update_signal_settings(
     net.raw = raw
     db.commit()
     await manager.set_green_bounds(req.min_green_s, req.max_green_s)
+    await journal.arecord(journal.USER, "signal_bounds",
+                          f"Пределы зелёного изменены: {req.min_green_s:g}–{req.max_green_s:g} с.", user=user,
+                          run_id=manager.run.id if manager.run else None,
+                          min_green_s=req.min_green_s, max_green_s=req.max_green_s)
     return {**_signal_bounds(net), "updated_by": user.username}

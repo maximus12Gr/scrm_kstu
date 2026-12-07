@@ -36,6 +36,7 @@ YIELD_SPEED_M_S = 5 / 3.6
 RIGHT = {"N": "E", "E": "S", "S": "W", "W": "N"}
 LEFT = {value: key for key, value in RIGHT.items()}
 AXES = {"NS": ("N", "S"), "EW": ("E", "W")}
+AXIS_NAMES = {"NS": "Север–Юг", "EW": "Восток–Запад"}
 LANES = ("left", "straight", "right")
 FIXED_MOVEMENTS = (("left", "right"), ("straight",), ("left", "right"))
 FIXED_GREEN_SECONDS = (15.0, 30.0, 15.0)
@@ -142,6 +143,8 @@ class TrafficEngine:
         if scenario not in network["scenarios"]:
             raise ValueError(f"Неизвестный сценарий {scenario}")
         self.mode = mode
+        # Решения алгоритма управления для журнала (FR-23); менеджер забирает их в БД.
+        self.decisions: list[dict] = []
         self.green_wave = resolve_green_wave(network, green_wave_corridor) if mode == "coordinated" else None
         self.seed = seed
         self.rng = random.Random(seed)
@@ -155,8 +158,13 @@ class TrafficEngine:
         self.yellow = float(sig["yellow_s"])
         self.all_red = float(sig["all_red_s"])
         self.cycle = 2 * (self.green + self.yellow + self.all_red)
+        # Фиксированный план: на каждую ось повороты, прямо, повороты; длительности
+        # зелёного стадий можно задать в сети (fixed_stage_green_s), иначе 15/30/15 с.
+        self.fixed_greens = tuple(float(value) for value in sig.get("fixed_stage_green_s", FIXED_GREEN_SECONDS))
+        if len(self.fixed_greens) != len(FIXED_MOVEMENTS) or min(self.fixed_greens) <= 0:
+            raise ValueError("fixed_stage_green_s: нужны три положительные длительности зелёного")
         if mode == "fixed":
-            self.cycle = 2 * (sum(FIXED_GREEN_SECONDS) + 3 * (self.yellow + self.all_red))
+            self.cycle = 2 * (sum(self.fixed_greens) + 3 * (self.yellow + self.all_red))
         self.min_green_s = float(sig.get("min_green_s", 15))
         self.max_green_s = float(sig.get("max_green_s", 60))
         if not 0 < self.min_green_s <= self.max_green_s:
@@ -266,6 +274,12 @@ class TrafficEngine:
                 clock.ns_green_s = duration
             else:
                 clock.ew_green_s = duration
+            own, _, _ = self._direction_metrics(intersection, planned_axis)
+            other, _, _ = self._direction_metrics(intersection, "EW" if planned_axis == "NS" else "NS")
+            self._decide("adaptive_green", intersection,
+                         f"{intersection}: зелёный {AXIS_NAMES[planned_axis]} {duration:.0f} с — "
+                         f"стоят {own} авто против {other} на поперечном направлении.",
+                         axis=planned_axis, green_s=round(duration, 1), queue=own, cross_queue=other)
         clock.green_s = clock.ns_green_s if clock.phase < 3 else clock.ew_green_s
 
     def _movement_signal(self, intersection: str, heading: str, turn: str) -> tuple[str, float]:
@@ -316,7 +330,7 @@ class TrafficEngine:
                 self.total_arrivals += 1
 
     def _set_clock_cycle_position(self, clock: _SignalClock, position: float) -> None:
-        durations = (tuple(value for green in FIXED_GREEN_SECONDS
+        durations = (tuple(value for green in self.fixed_greens
                            for value in (green, self.yellow, self.all_red)) * 2
                      if self.mode == "fixed" else (self.green, self.yellow, self.all_red) * 2)
         phase = 0
@@ -340,8 +354,8 @@ class TrafficEngine:
                 "phase": axis if color != "red" else "ALL_RED", "ns": ns, "ew": ew,
                 "mode": self.mode, "lights": {"NS": ns, "EW": ew},
                 "remaining_s": round(max(0.0, self._phase_duration(clock) - clock.elapsed), 6),
-                "green_s": FIXED_GREEN_SECONDS[group],
-                "ns_green_s": sum(FIXED_GREEN_SECONDS), "ew_green_s": sum(FIXED_GREEN_SECONDS),
+                "green_s": self.fixed_greens[group],
+                "ns_green_s": sum(self.fixed_greens), "ew_green_s": sum(self.fixed_greens),
                 "movement_phase": "straight" if group == 1 else "turns",
                 "pedestrian_hold": group != 1 or color != "green",
                 "cycle_s": self.cycle,
@@ -413,7 +427,7 @@ class TrafficEngine:
 
     def _phase_duration(self, clock: _SignalClock) -> float:
         if self.mode == "fixed":
-            return (FIXED_GREEN_SECONDS[(clock.phase % 9) // 3], self.yellow, self.all_red)[clock.phase % 3]
+            return (self.fixed_greens[(clock.phase % 9) // 3], self.yellow, self.all_red)[clock.phase % 3]
         if clock.phase in (0, 3):
             return clock.green_s
         return self.yellow if clock.phase in (1, 4) else self.all_red
@@ -454,7 +468,7 @@ class TrafficEngine:
 
     def _green_duration(self, intersection: str, axis: str) -> float:
         if self.mode == "fixed":
-            return sum(FIXED_GREEN_SECONDS)
+            return sum(self.fixed_greens)
         if self.mode in ("fixed", "coordinated"):
             return self.green
         duration = self._base_green_duration(intersection, axis)
@@ -531,6 +545,16 @@ class TrafficEngine:
             clock.ns_green_s = clock.elapsed
         else:
             clock.ew_green_s = clock.elapsed
+        reason = "все стрелки фазы погасли" if all_ended else "поток разъехался, на поперечном ждут машины"
+        self._decide("adaptive_gap_out", intersection,
+                     f"{intersection}: зелёный {AXIS_NAMES[axis]} завершён досрочно на {clock.elapsed:.0f} с — {reason}.",
+                     axis=axis, ended_at_s=round(clock.elapsed, 1))
+
+    def _decide(self, action: str, intersection: str, text: str, **details) -> None:
+        self.decisions.append({"action": action, "text": text, "model_time_s": round(self.time, 1),
+                               "details": {"intersection": intersection, **details}})
+        if len(self.decisions) > 5000:  # серия прогонов не забирает решения — не копить бесконечно
+            del self.decisions[:-1000]
 
     def set_green_bounds(self, minimum: float, maximum: float) -> None:
         if not 0 < minimum <= maximum:

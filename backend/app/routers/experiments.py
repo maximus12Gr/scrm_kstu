@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.db import get_db
+from app import journal
 from app.experiments import RESULT_KEYS, ExperimentError, runner, series_payload
 from app.models import ExperimentSeries, User
 from app.network_loader import get_active_network
@@ -45,6 +46,10 @@ def start_series(req: SeriesRequest, user: User = Depends(get_current_user), db:
                                  req.runs, req.duration_s, user.username)
     except ExperimentError as error:
         raise HTTPException(error.status_code, str(error)) from error
+    journal.record(journal.USER, "series_start",
+                   f"Запущена серия №{series_id}: {req.scenario}, режимы {', '.join(req.modes)}, "
+                   f"{req.runs} потоков с seed {req.seed_start}, по {req.duration_s} с.", user=user,
+                   series_id=series_id, scenario=req.scenario, modes=req.modes, runs=req.runs)
     return series_payload(db, _get(db, series_id))
 
 

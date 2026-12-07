@@ -10,7 +10,7 @@ from app.config import settings
 from app.db import SessionLocal, init_db
 from app.network_loader import load_network_file, seed_users
 from app.experiments import recover_series, runner
-from app.routers import auth, experiments, forecast, network, routing, simulation, ws
+from app.routers import auth, experiments, forecast, journal, network, routing, simulation, ws
 from app.simulation.manager import manager
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -51,6 +51,7 @@ app.include_router(forecast.router)
 app.include_router(simulation.router)
 app.include_router(auth.router)
 app.include_router(experiments.router)
+app.include_router(journal.router)
 app.include_router(ws.router)
 
 

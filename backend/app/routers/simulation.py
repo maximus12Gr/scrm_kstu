@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import journal
 from app.analytics import COMPARISON_MODES, CUMULATIVE_WAIT, ComparisonError, compare_series, metric_points
 from app.auth import get_current_user, require_roles
 from app.db import get_db
@@ -12,6 +13,14 @@ from app.schemas import (ComparisonOut, ComparisonRequest, NetworkOut, RunMetric
 from app.simulation.manager import SimulationError, manager
 
 router = APIRouter(prefix="/api", tags=["Моделирование"])
+MODE_NAMES = {"fixed": "фиксированный", "adaptive": "адаптивный", "coordinated": "согласованный"}
+
+
+async def _log(user: User, action: str, text: str, **details) -> None:
+    """Действие пользователя в журнал (FR-23) — только после успешной команды."""
+    run = manager.run
+    await journal.arecord(journal.USER, action, text, user=user, run_id=run.id if run else None,
+                          model_time_s=round(manager.engine.time, 1) if manager.engine else None, **details)
 
 def _call(coro):
     async def wrapper():
@@ -42,41 +51,61 @@ async def start(
     net = get_active_network(db)
     if not net:
         raise HTTPException(404, "Сеть не загружена")
-    return await _call(manager.start(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed,
-                                    user.username, req.green_wave_corridor))
+    result = await _call(manager.start(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed,
+                                      user.username, req.green_wave_corridor))
+    await _log(user, "simulation_start", f"Запуск моделирования: ситуация {req.scenario}, "
+               f"режим {MODE_NAMES.get(req.mode, req.mode)}, seed {req.seed}, ×{req.speed}.",
+               scenario=req.scenario, mode=req.mode, seed=req.seed, speed=req.speed)
+    return result
 
 
 @router.post("/simulation/prepare", summary="Загрузить ситуацию на карту без запуска времени")
 async def prepare(
     req: StartRequest,
-    _: User = Depends(require_roles(Role.admin, Role.dispatcher)),
+    user: User = Depends(require_roles(Role.admin, Role.dispatcher)),
     db: Session = Depends(get_db),
 ):
     net = get_active_network(db)
     if not net:
         raise HTTPException(404, "Сеть не загружена")
-    return await _call(manager.prepare(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed,
-                                      req.green_wave_corridor))
+    result = await _call(manager.prepare(net.id, net.raw, req.scenario, req.seed, req.mode, req.speed,
+                                        req.green_wave_corridor))
+    await _log(user, "simulation_prepare", f"Загружена ситуация {req.scenario} "
+               f"({MODE_NAMES.get(req.mode, req.mode)}, seed {req.seed}) без запуска времени.",
+               scenario=req.scenario, mode=req.mode, seed=req.seed)
+    return result
 
 
 @router.post("/simulation/pause", summary="Пауза")
-async def pause(_: User = Depends(require_roles(Role.admin, Role.dispatcher))):
-    return await _call(manager.pause())
+async def pause(user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
+    result = await _call(manager.pause())
+    await _log(user, "simulation_pause", "Моделирование поставлено на паузу.")
+    return result
 
 
 @router.post("/simulation/resume", summary="Продолжить после паузы")
-async def resume(_: User = Depends(require_roles(Role.admin, Role.dispatcher))):
-    return await _call(manager.resume())
+async def resume(user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
+    result = await _call(manager.resume())
+    await _log(user, "simulation_resume", "Моделирование продолжено.")
+    return result
 
 
 @router.post("/simulation/reset", summary="Сбросить (остановить запуск и вернуться к исходному состоянию)")
-async def reset(_: User = Depends(require_roles(Role.admin, Role.dispatcher))):
-    return await _call(manager.reset())
+async def reset(user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
+    run = manager.run
+    time_s = round(manager.engine.time, 1) if manager.engine else None
+    result = await _call(manager.reset())
+    await journal.arecord(journal.USER, "simulation_reset", "Моделирование сброшено, результаты запуска сохранены."
+                          if run else "Сброс без активного запуска.", user=user,
+                          run_id=run.id if run else None, model_time_s=time_s)
+    return result
 
 
 @router.post("/simulation/speed", summary="Ускорение: 1, 5 или 10")
-async def speed(req: SpeedRequest, _: User = Depends(require_roles(Role.admin, Role.dispatcher))):
-    return await _call(manager.set_speed(req.speed))
+async def speed(req: SpeedRequest, user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
+    result = await _call(manager.set_speed(req.speed))
+    await _log(user, "simulation_speed", f"Скорость моделирования ×{req.speed}.", speed=req.speed)
+    return result
 
 
 @router.get("/runs", response_model=list[RunOut], summary="Список запусков")

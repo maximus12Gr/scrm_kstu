@@ -134,6 +134,8 @@ def test_actual_green_yellow_all_red_and_cross_direction_lamps(live_page):
     pause(page)
     signal = assert_lamps_match_backend(page)
     assert signal["ns"] == signal["ew"] == "red"
+    # Fixed plan: turns, straight, turns for North-South first; East-West gets green at 72 s.
+    set_speed(page, 10)
     resume(page)
     page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="EW"]')
     pause(page)

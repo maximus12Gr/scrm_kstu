@@ -1,26 +1,39 @@
 # Запуск проекта
 
-Приложение состоит из карты, API моделирования и PostgreSQL. Требуются Python 3.11+ и Docker Desktop. Node.js не нужен.
+Приложение — карта, сервер моделирования и база данных — запускается на чистом компьютере с Windows.
+Нужен только **Python 3.11 или новее**. Docker Desktop и PostgreSQL не обязательны, Node.js не нужен.
 
-## Windows
+## Быстрый запуск (Windows)
 
-Запустите `Start-Traffic.cmd` из корня проекта. Скрипт дождётся готовности PostgreSQL через Docker Compose, установит Python-зависимости и запустит сервер на `http://127.0.0.1:8000/`. Оставьте окно открытым; остановка сервера — `Ctrl+C`.
+1. Установите Python 3.11+ с [python.org](https://www.python.org/downloads/). В установщике отметьте **Add python.exe to PATH**.
+2. Скачайте проект: `git clone https://github.com/maximus12Gr/scrm_kstu.git` или на GitHub **Code → Download ZIP** и распакуйте.
+3. Дважды щёлкните **`Start-Traffic.cmd`** (или `start.bat`) в корне проекта.
 
-Можно передать другой порт: `.\Start-Traffic.cmd 8500` (или `.\start.bat 8500`). Тогда открывайте `http://127.0.0.1:8500/`, API — `http://127.0.0.1:8500/docs`.
+Скрипт сам создаст окружение `.venv`, поставит пакеты (первый раз около минуты), выберет базу данных и свободный порт
+и откроет браузер. Вход: `admin / admin123`, `dispatcher / dispatcher123`, `analyst / analyst123`.
+Оставьте окно открытым; остановка — `Ctrl+C`.
+
+- **База данных.** Если запущен Docker Desktop, используется PostgreSQL в Docker (порт 5433). Иначе — встроенная SQLite в файле `backend\stc.db`; ничего устанавливать не нужно.
+- **Порт.** Первый свободный из 8000, 8765, 9000 (адрес печатается в окне). Свой порт: `Start-Traffic.cmd 8500`.
 
 ## Вручную в PowerShell
 
 Из корня репозитория:
 
 ```powershell
-docker compose -f backend/docker-compose.yml up -d --wait db
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
-$env:DATABASE_URL = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+$env:DATABASE_URL = "sqlite:///./stc.db"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
 ```
 
-В `.env` можно задать `DATABASE_URL`, `NETWORK_FILE`, `SIM_DT`, `BROADCAST_INTERVAL` и `SNAPSHOT_INTERVAL`. Переменная окружения имеет приоритет над `.env`. Для своей базы PostgreSQL укажите её адрес в `DATABASE_URL`.
+Откройте `http://127.0.0.1:8765/`. В **cmd** вместо `$env:DATABASE_URL = ...` используйте `set DATABASE_URL=sqlite:///./stc.db`.
+
+С PostgreSQL вместо SQLite: `docker compose -f backend/docker-compose.yml up -d --wait db` и
+`$env:DATABASE_URL = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"`.
+
+В `backend/.env` можно задать `DATABASE_URL`, `NETWORK_FILE`, `SIM_DT`, `BROADCAST_INTERVAL` и `SNAPSHOT_INTERVAL`.
+Переменная окружения имеет приоритет над `.env`.
 
 ## Ошибки запуска
 

@@ -166,3 +166,20 @@ class ExperimentSeries(Base):
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class JournalEntry(Base):
+    """Журнал (ТЗ FR-23, этап 100 %): действия пользователей и решения алгоритмов управления."""
+
+    __tablename__ = "journal"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    category: Mapped[str] = mapped_column(String(16), index=True)  # user | algorithm
+    action: Mapped[str] = mapped_column(String(48), index=True)
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    role: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    run_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    model_time_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    text: Mapped[str] = mapped_column(String(500))
+    details: Mapped[dict] = mapped_column(JsonType, default=dict)

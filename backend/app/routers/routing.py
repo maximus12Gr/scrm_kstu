@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import journal
 from app.auth import get_current_user, require_roles
 from app.db import get_db
 from app.models import Role, TrafficEvent, User
@@ -53,6 +54,10 @@ async def routes(req: RouteRequest, _: User = Depends(get_current_user), db: Ses
     return {"routes": result, "time_s": time_s, "live": state is not None, "run_id": run_id}
 
 
+def _now():
+    return round(manager.engine.time, 1) if manager.engine else None
+
+
 async def control(run_id, operation, *args):
     try:
         return await manager.traffic_command(run_id, operation, *args)
@@ -64,6 +69,10 @@ async def control(run_id, operation, *args):
 async def manual_signal(intersection: str, req: ManualSignalRequest,
                         user: User = Depends(require_roles(Role.admin))):
     await control(req.run_id, "manual", intersection, req.target, user.username)
+    label = {"NS": "зелёный Север–Юг", "EW": "зелёный Восток–Запад", "red": "все красные",
+             "auto": "автоматическое управление"}[req.target]
+    await journal.arecord(journal.USER, "manual_signal", f"Ручной режим на {intersection}: {label}.", user=user,
+                          run_id=req.run_id, model_time_s=_now(), intersection=intersection, target=req.target)
     return {"accepted": True}
 
 
@@ -71,17 +80,28 @@ async def manual_signal(intersection: str, req: ManualSignalRequest,
 async def road_status(road_id: str, req: RoadStatusRequest,
                       user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
     # После изменения /api/routes считает маршруты уже с новым состоянием дороги.
-    return await control(req.run_id, "road_status", road_id, req.status, user.username)
+    result = await control(req.run_id, "road_status", road_id, req.status, user.username)
+    text = {"closed": "закрыта", "slow": "движение затруднено", "open": "открыта"}[result["status"]]
+    await journal.arecord(journal.USER, "road_status", f"Дорога {road_id.replace('-', ' → ')}: {text}.", user=user,
+                          run_id=req.run_id, model_time_s=_now(), road=road_id, status=result["status"])
+    return result
 
 
 @router.post("/corridors")
 async def start_corridor(req: CorridorRequest, user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
-    return await control(req.run_id, "start_corridor", req.nodes, user.username, req.vehicle_kind)
+    corridor = await control(req.run_id, "start_corridor", req.nodes, user.username, req.vehicle_kind)
+    kind = {"ambulance": "скорая помощь", "fire_engine": "пожарная машина"}[req.vehicle_kind]
+    await journal.arecord(journal.USER, "corridor_confirm",
+                          f"Подтверждён приоритетный проезд ({kind}): {' → '.join(req.nodes)}.", user=user,
+                          run_id=req.run_id, model_time_s=_now(), nodes=req.nodes, vehicle_kind=req.vehicle_kind)
+    return corridor
 
 
 @router.delete("/corridors/current")
 async def cancel_corridor(run_id: int = Query(gt=0), user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
     await control(run_id, "end_corridor", "cancelled", "Приоритетный проезд отменён диспетчером.", user.username)
+    await journal.arecord(journal.USER, "corridor_cancel", "Приоритетный проезд отменён.", user=user,
+                          run_id=run_id, model_time_s=_now())
     return {"accepted": True}
 
 

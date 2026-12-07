@@ -25,23 +25,14 @@
 
 ## Запуск
 
-Требуются Python 3.11+ и Docker Desktop. Штатная база — PostgreSQL 16 в Docker; Node.js не нужен.
+Нужен только Python 3.11+ (при установке отметьте «Add python.exe to PATH»). Docker Desktop не обязателен.
 
-**Windows:** запустите `Start-Traffic.cmd` из корня проекта. Скрипт поднимет PostgreSQL, установит зависимости при необходимости и запустит сервер на http://127.0.0.1:8000. Оставьте окно открытым; остановка — `Ctrl+C`.
+**Windows:** дважды щёлкните `Start-Traffic.cmd` в корне проекта. Скрипт создаст окружение, поставит пакеты,
+возьмёт PostgreSQL в Docker, если Docker Desktop запущен, а иначе встроенную SQLite (`backend\stc.db`),
+выберет свободный порт (8000, 8765 или 9000) и откроет браузер. Вход: `admin / admin123`, `dispatcher / dispatcher123`, `analyst / analyst123`.
 
-Если порт 8000 занят или Windows выдаёт `[Errno 13]`, выполните `.\Start-Traffic.cmd 8500` и откройте http://127.0.0.1:8500. Для ручного запуска замените `--port 8000` на `--port 8500`. Диагностика Docker и портов описана в [руководстве запуска](docs/run.md#ошибки-запуска).
-
-**Вручную из корня в PowerShell:**
-
-```powershell
-docker compose -f backend/docker-compose.yml up -d --wait db
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
-$env:DATABASE_URL = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-```
-
-Откройте приложение по адресу http://127.0.0.1:8000, API — http://127.0.0.1:8000/docs. При открытии `web/index.html` через `file://` моделирование недоступно: используйте сервер.
+Подробности, ручной запуск и разбор ошибок — в [руководстве запуска](docs/run.md). При открытии `web/index.html`
+через `file://` моделирование недоступно: используйте сервер.
 
 ## Возможности этапа 20 %
 

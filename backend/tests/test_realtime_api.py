@@ -73,22 +73,26 @@ def test_websocket_disconnect_and_reconnect_while_idle_and_paused(client):
 
 
 def test_websocket_keeps_yellow_and_all_red_phases_at_ten_times_speed(client):
+    """Фиксированный план (повороты 15 с, прямо 30 с, повороты 15 с на ось): при ×10 жёлтый
+    и «все красные» длятся доли секунды, но всё равно доходят до интерфейса."""
     client.post("/api/simulation/reset")
     frames = []
     with client.websocket_connect("/ws/state") as websocket:
         assert websocket.receive_json()["status"] == "idle"
         started = client.post("/api/simulation/start", json={"scenario": "S2", "seed": 42, "speed": 10})
         assert started.status_code == 200
-        for _ in range(160):
+        for _ in range(400):
             message = websocket.receive_json()
             state = message["state"]
             if state:
                 frames.append(state)
-                if state["time_s"] >= 46:
+                if state["time_s"] >= 73:
                     break
     client.post("/api/simulation/reset")
-    assert frames[-1]["time_s"] >= 46
-    assert len(frames) >= 30
-    assert any(41 <= frame["time_s"] < 44 and frame["signals"]["I5"]["ns"] == "yellow" for frame in frames)
-    assert any(44 <= frame["time_s"] < 45 and frame["signals"]["I5"]["ns"] == frame["signals"]["I5"]["ew"] == "red" for frame in frames)
-    assert any(45 <= frame["time_s"] < 46 and frame["signals"]["I5"]["ew"] == "green" for frame in frames)
+    assert frames[-1]["time_s"] >= 73
+    assert len(frames) >= 50
+    signal = lambda frame: frame["signals"]["I5"]
+    assert any(15 <= f["time_s"] < 18 and signal(f)["ns"] == "yellow" for f in frames)
+    assert any(18 <= f["time_s"] < 19 and signal(f)["ns"] == signal(f)["ew"] == "red" for f in frames)
+    assert any(19 <= f["time_s"] < 20 and signal(f)["ns"] == "green" for f in frames)
+    assert any(72 <= f["time_s"] < 73 and signal(f)["ew"] == "green" for f in frames)

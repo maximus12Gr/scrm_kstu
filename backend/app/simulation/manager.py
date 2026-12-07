@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.db import SessionLocal
+from app import journal
 from app.models import RunState, RunStatus, SimulationRun, TrafficEvent, utcnow
 from app.simulation import create_engine
 from app.simulation.engine import SimulationEngine
@@ -273,10 +274,25 @@ class SimulationManager:
         if not self.run or not isinstance(self.engine, TrafficEngine):
             return
         pending = self.engine.controls.events
+        journal_items = []
         if pending:
             batch = list(pending)
             await asyncio.to_thread(self._db_add_events, self.run.id, batch)
             del pending[:len(batch)]
+            # Этапы приоритетного проезда — решения алгоритма; действия людей журнал пишет из API.
+            journal_items += [
+                {"category": journal.ALGORITHM, "action": event["kind"], "text": event["text"],
+                 "run_id": self.run.id, "model_time_s": event.get("time_s"),
+                 "details": {"intersection": event.get("intersectionId"), **(event.get("details") or {})}}
+                for event in batch if journal.is_algorithm_event(event)
+            ]
+        decisions = self.engine.decisions
+        if decisions:
+            batch = list(decisions)
+            del decisions[:len(batch)]
+            journal_items += [{"category": journal.ALGORITHM, "run_id": self.run.id, **item} for item in batch]
+        if journal_items:
+            await asyncio.to_thread(journal.record_many, journal_items)
 
     @staticmethod
     def _db_add_events(run_id, items):

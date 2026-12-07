@@ -17,6 +17,9 @@ def live_network(live_network):
     # The inherited fixture uses a short, explicitly test-only signal plan.
     network = json.loads(live_network.read_text(encoding="utf-8"))
     network["turn_probabilities"] = {"straight": 1, "right": 0, "left": 0}
+    # Short fixed stages (turns, straight, turns per axis) so vehicle 1 meets a red light
+    # and a later green within the test timeout; production stages are 15/30/15 s.
+    network["signal_defaults"]["fixed_stage_green_s"] = [3, 5, 3]
     for scenario in network["scenarios"].values():
         scenario["entry_rates_veh_h"] = {"N1": 3600}
     live_network.write_text(json.dumps(network, ensure_ascii=False), encoding="utf-8")
