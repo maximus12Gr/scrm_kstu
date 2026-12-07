@@ -9,7 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.db import SessionLocal, init_db
 from app.network_loader import load_network_file, seed_users
-from app.routers import auth, forecast, network, routing, simulation, ws
+from app.experiments import recover_series, runner
+from app.routers import auth, experiments, forecast, network, routing, simulation, ws
 from app.simulation.manager import manager
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -25,9 +26,11 @@ async def lifespan(app: FastAPI):
             "Сеть '%s' загружена: %d узлов, %d дорог", net.name, len(net.nodes), len(net.roads)
         )
     await manager.startup()
+    recover_series()
     try:
         yield
     finally:
+        runner.stop()
         await manager.shutdown()
 
 
@@ -47,6 +50,7 @@ app.include_router(routing.router)
 app.include_router(forecast.router)
 app.include_router(simulation.router)
 app.include_router(auth.router)
+app.include_router(experiments.router)
 app.include_router(ws.router)
 
 
