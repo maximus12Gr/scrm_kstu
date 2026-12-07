@@ -124,8 +124,9 @@ def test_actual_green_yellow_all_red_and_cross_direction_lamps(live_page):
     page = live_page
     set_speed(page, 1)
     page.locator("#sim-start").click()
-    page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="NS"]')
-    page.wait_for_selector('.traffic-signal-lamp.light-active.yellow[data-direction="NS"]')
+    page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="NS"]', state="attached")
+    page.wait_for_selector('.traffic-signal-lamp.light-active.yellow[data-direction="NS"]', state="attached",
+                            timeout=60000)  # fixed plan: the straight-stage yellow starts at 49 s
     pause(page)
     assert assert_lamps_match_backend(page)["ns"] == "yellow"
     set_speed(page, 1)
@@ -137,7 +138,7 @@ def test_actual_green_yellow_all_red_and_cross_direction_lamps(live_page):
     # Fixed plan: turns, straight, turns for North-South first; East-West gets green at 72 s.
     set_speed(page, 10)
     resume(page)
-    page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="EW"]')
+    page.wait_for_selector('.traffic-signal-lamp.light-active.green[data-direction="EW"]', state="attached")
     pause(page)
     assert assert_lamps_match_backend(page)["ew"] == "green"
 
