@@ -126,6 +126,28 @@ class TrafficControls:
                  "red": "все красные", "auto": "автоматическое управление"}[target]
         self.emit("manual", f"{node}: выбрано {label}.", node=node, target=target, user=user)
 
+    ROAD_STATUS_TEXT = {"closed": "закрыта", "slow": "движение затруднено", "open": "открыта"}
+
+    def road_status(self, road_id, status, user):
+        """FR-17: Диспетчер регистрирует перекрытие или замедление дороги."""
+        road = self.engine.roads.get(road_id)
+        if road is None or road.kind != "internal":
+            raise ValueError("Выберите дорогу между двумя перекрёстками.")
+        if status not in self.ROAD_STATUS_TEXT:
+            raise ValueError("Допустимо: закрыта, затруднено или открыта.")
+        corridor = self.corridor
+        if status == "closed" and corridor and corridor["status"] == "active" and road_id in corridor["roads"]:
+            raise ValueError("Дорога входит в маршрут действующего приоритетного проезда. Сначала отмените проезд.")
+        before = road.status
+        self.engine.set_road_status(road_id, status)
+        if road.status == before:
+            return {"road": road_id, "status": road.status}
+        label = f"{road.frm} → {road.to}"
+        text = f"Дорога {label}: {self.ROAD_STATUS_TEXT[road.status]} (зарегистрировал {user})."
+        self.emit("road_status", text, node=road.to, level="warn" if road.status != "open" else "info",
+                  road=road_id, status=road.status, previous=before, user=user)
+        return {"road": road_id, "status": road.status}
+
     def start_corridor(self, nodes, user, vehicle_kind="ambulance"):
         if self.corridor and self.corridor["status"] == "active":
             raise ValueError("Уже выполняется приоритетный проезд.")

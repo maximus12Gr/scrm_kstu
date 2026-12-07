@@ -195,6 +195,8 @@ class TrafficEngine:
         self.entries = {road.frm: road.id for road in self.roads.values() if road.kind == "entry"}
         self.rates = self.sc.get("entry_rates_veh_h", {})
         self._base_status = {road.id: road.status for road in self.roads.values()}
+        # Перекрытия и замедления, зарегистрированные Диспетчером (FR-17); действуют поверх сценария.
+        self._dispatcher_status: dict[str, str] = {}
         self._events = self.sc.get("events", [])
         self._event_boundaries = sorted({
             float(event["at_s"]) + offset
@@ -584,6 +586,16 @@ class TrafficEngine:
             start = float(event["at_s"])
             if start <= self.time < start + float(event["duration_s"]):
                 self.roads[event["road"]].status = event["status"]
+        for road_id, status in self._dispatcher_status.items():
+            self.roads[road_id].status = status
+
+    def set_road_status(self, road_id: str, status: str) -> None:
+        """Диспетчер закрывает или замедляет дорогу; "open" снимает его пометку."""
+        if status == "open":
+            self._dispatcher_status.pop(road_id, None)
+        else:
+            self._dispatcher_status[road_id] = status
+        self._apply_events()
 
     def _movement_available(self, road: _Road, road_id: str) -> bool:
         return (

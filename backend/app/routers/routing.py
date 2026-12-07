@@ -27,6 +27,11 @@ class CorridorRequest(BaseModel):
     vehicle_kind: Literal["ambulance", "fire_engine"] = "ambulance"
 
 
+class RoadStatusRequest(BaseModel):
+    run_id: int = Field(gt=0)
+    status: Literal["open", "slow", "closed"]
+
+
 class ManualSignalRequest(BaseModel):
     run_id: int = Field(gt=0)
     target: Literal["NS", "EW", "red", "auto"]
@@ -60,6 +65,13 @@ async def manual_signal(intersection: str, req: ManualSignalRequest,
                         user: User = Depends(require_roles(Role.admin))):
     await control(req.run_id, "manual", intersection, req.target, user.username)
     return {"accepted": True}
+
+
+@router.put("/roads/{road_id}/status", summary="Зарегистрировать перекрытие или замедление дороги (FR-17)")
+async def road_status(road_id: str, req: RoadStatusRequest,
+                      user: User = Depends(require_roles(Role.admin, Role.dispatcher))):
+    # После изменения /api/routes считает маршруты уже с новым состоянием дороги.
+    return await control(req.run_id, "road_status", road_id, req.status, user.username)
 
 
 @router.post("/corridors")

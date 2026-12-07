@@ -5,6 +5,8 @@
   let user, message, intersection, origin, destination, picking, selected, routeRun;
   let revision = 0, pending = false, dialogSelection, manualVersion = 0;
   let savedEvents = [], eventsLoading = false, session = 0;
+  let networkRoads = [], roadPending = false;
+  const ROAD_STATUS = {closed: 'закрыта', slow: 'движение затруднено'};
   const DEMO_NODES = ['I4', 'I5', 'I6'];
   const VEHICLES = {ambulance: 'Скорая помощь', fire_engine: 'Пожарная машина'};
 
@@ -38,9 +40,71 @@
     controls();
   }
 
+  function roadLabel(id) {
+    const road = networkRoads.find(item => item.code === id);
+    return road ? `${road.from_node} → ${road.to_node}` : id;
+  }
+
+  async function loadRoads() {
+    try {
+      const network = await request('/api/network');
+      networkRoads = network.roads.filter(road => road.kind === 'internal')
+        .sort((a, b) => a.code.localeCompare(b.code, 'ru', {numeric: true}));
+      $('road-status-road').replaceChildren(...networkRoads.map(road => {
+        const option = document.createElement('option');
+        option.value = road.code;
+        option.textContent = `${road.from_node} → ${road.to_node}`;
+        return option;
+      }));
+    } catch (_) {
+      // Список дорог загрузится при следующем входе.
+    }
+  }
+
+  function roadControls(canDispatch, run) {
+    $('road-status-panel').hidden = !canDispatch;
+    document.querySelectorAll('[data-road-status]').forEach(button => {
+      button.disabled = !run || roadPending || !networkRoads.length;
+    });
+    const roads = message?.state?.roads || {};
+    const changed = networkRoads.filter(road => ['closed', 'slow'].includes(roads[road.code]?.status));
+    $('road-status-list').replaceChildren(...changed.map(road => {
+      const item = document.createElement('li');
+      const status = roads[road.code].status;
+      item.className = status;
+      item.textContent = `${roadLabel(road.code)} — ${ROAD_STATUS[status]}`;
+      return item;
+    }));
+    if (!run && canDispatch && !roadPending) {
+      $('road-status-message').textContent = 'Перекрытие регистрируется во время запуска: нажмите «Пуск».';
+    } else if (run && $('road-status-message').textContent.startsWith('Перекрытие регистрируется')) {
+      $('road-status-message').textContent = '';
+    }
+  }
+
+  document.querySelectorAll('[data-road-status]').forEach(button => button.addEventListener('click', async () => {
+    const run_id = activeRun(), road = $('road-status-road').value, status = button.dataset.roadStatus;
+    if (!run_id || !road || roadPending) return;
+    roadPending = true;
+    controls();
+    try {
+      const result = await request('/api/roads/' + encodeURIComponent(road) + '/status', 'PUT', {run_id, status});
+      $('road-status-message').textContent = `Дорога ${roadLabel(road)}: ` +
+        (result.status === 'open' ? 'открыта.' : ROAD_STATUS[result.status] + '.');
+      refreshEvents();
+      await recalculate('Маршрут пересчитан с учётом изменения дороги.');
+    } catch (error) {
+      $('road-status-message').textContent = error.message;
+    } finally {
+      roadPending = false;
+      controls();
+    }
+  }));
+
   function controls() {
     const canDispatch = ['admin', 'dispatcher'].includes(user?.role);
     const run = activeRun();
+    roadControls(canDispatch, run);
     const corridor = message?.state?.corridor;
     const active = corridor?.status === 'active';
     const signal = corridor && Object.entries(message.state.signals || {})
@@ -120,7 +184,8 @@
     $('route-message').textContent = origin && destination ? 'Нажмите «Рассчитать маршрут».' : 'Выберите вторую точку.';
   });
   $('routes-open-map').addEventListener('click', () => document.querySelector('[data-page="map"]').click());
-  $('route-calculate').addEventListener('click', async () => {
+  $('route-calculate').addEventListener('click', () => calculate());
+  async function calculate() {
     clearRoutes();
     if (!origin || !destination || origin === destination) {
       $('route-message').textContent = 'Выберите два разных перекрёстка на карте.';
@@ -152,7 +217,14 @@
     } catch (error) {
       if (token === revision) $('route-message').textContent = 'Не удалось рассчитать маршрут. ' + error.message;
     }
-  });
+  }
+
+  // FR-17: после изменения дороги варианты маршрута сразу пересчитываются.
+  async function recalculate(note) {
+    if (!origin || !destination) return;
+    await calculate();
+    $('route-message').textContent = note + ' ' + $('route-message').textContent;
+  }
 
   function reviewCorridor(nodes, description) {
     dialogSelection = {run_id: activeRun(), nodes: [...nodes], confirmed: true};
@@ -219,7 +291,7 @@
       session++;
       user = value;
       savedEvents = [];
-      if (user) refreshEvents();
+      if (user) { refreshEvents(); loadRoads(); }
       else {
         message = intersection = origin = destination = picking = null;
         $('route-origin').textContent = $('route-destination').textContent = 'Не выбрано';
@@ -233,7 +305,7 @@
       if (activeRun() !== previous && routeRun && routeRun !== activeRun()) clearRoutes();
       if (selected?.roads.some(id => message.state?.roads[id]?.status === 'closed')) {
         clearRoutes();
-        $('route-message').textContent = 'Дорога на выбранном маршруте закрылась. Пересчитайте маршрут.';
+        recalculate('Дорога на выбранном маршруте закрылась — маршрут пересчитан.');
       }
       const corridor = message.state?.corridor;
       if (corridor?.id !== previousCorridor) {

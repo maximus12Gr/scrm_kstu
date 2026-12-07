@@ -56,6 +56,7 @@ $env:DATABASE_URL = "postgresql+psycopg://stc:stc@127.0.0.1:5433/stc"
 | GET | `/api/experiments` | Список серий и ход выполнения |
 | GET | `/api/experiments/{id}` | Каждый прогон серии и среднее ± разброс по режимам |
 | GET | `/api/experiments/{id}/csv` | Выгрузка серии в CSV |
+| PUT | `/api/roads/{id}/status` | FR-17: Диспетчер или Администратор отмечает дорогу между перекрёстками как `closed` (закрыта), `slow` (затруднено) или `open`; `{"run_id":1,"status":"closed"}`. Машины объезжают закрытую дорогу, `/api/routes` учитывает изменение, событие пишется в журнал |
 | GET | `/api/settings/signals` | Текущие границы зелёного сигнала |
 | PUT | `/api/settings/signals` | Изменить границы (только администратор) |
 | WS | `/ws/state` | Текущий поток машин, сигналов и пешеходов |
